@@ -5,6 +5,9 @@ GitHub Actions Workflow Metrics Listener
 This app listens to webhook events issued from GitHub Actions and publishes
 select metrics on an endpoint for Prometheus to harvest.
 
+.. image:: docs/images/demo.png
+   :alt: Grafana demo of the metrics graphed
+
 Test Locally
 ------------
 
