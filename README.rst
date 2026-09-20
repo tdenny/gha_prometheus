@@ -37,6 +37,19 @@ Install dependencies:
    pip install -r requirements-dev.txt
    pip install -e .
 
+Execute unit tests:
+
+.. code-block::
+
+   pytest tests/test_app.py
+
+Execute integration tests:
+
+.. code-block::
+
+   podman compose up -d
+   pytest tests/test_integration.py
+
 Running Grafana
 ---------------
 
