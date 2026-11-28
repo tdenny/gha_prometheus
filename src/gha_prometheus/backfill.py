@@ -38,14 +38,52 @@ def fetch_runs(since, repo=None):
     """
     Fetch the workflow runs created on or after the date ``since``.
 
+    Completed runs gain a ``completed_at`` time taken from their jobs, which
+    costs at least one request per run.
+
     ``repo`` is an ``owner/name`` string. By default, ``gh`` determines the
     repository from the current directory.
     """
     # gh fills in the {owner}/{repo} placeholder itself
     repo = repo or '{owner}/{repo}'
-    command = ['gh', 'api', '--paginate', '--slurp',
-               f'repos/{repo}/actions/runs'
-               f'?per_page=100&created=%3E%3D{since.isoformat()}']
+    pages = _gh_api(f'repos/{repo}/actions/runs'
+                    f'?per_page=100&created=%3E%3D{since.isoformat()}')
+    runs = [run for page in pages for run in page['workflow_runs']]
+
+    # GitHub limits the number of results of a filtered query
+    total = pages[0]['total_count']
+    if len(runs) < total:
+        print(f'Warning: GitHub returned {len(runs)} of {total} runs. '
+              'Use a later --since date to import a complete range.',
+              file=sys.stderr)
+
+    for run in runs:
+        if run['status'] == 'completed':
+            completed_at = _fetch_completion_time(repo, run['id'])
+            if completed_at:
+                run['completed_at'] = completed_at
+
+    return runs
+
+def _fetch_completion_time(repo, run_id):
+    """
+    The time the last job of a run completed, or None if no job reports one.
+
+    A run's ``updated_at`` can change long after the run has finished.
+    """
+    pages = _gh_api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100')
+    # Timestamps share one format, so they sort chronologically as strings
+    return max((job['completed_at']
+                for page in pages
+                for job in page['jobs']
+                if job['completed_at']),
+               default=None)
+
+def _gh_api(endpoint):
+    """
+    Return every page of a GitHub REST API response
+    """
+    command = ['gh', 'api', '--paginate', '--slurp', endpoint]
 
     try:
         result = subprocess.run(command, capture_output=True, text=True)
@@ -56,17 +94,7 @@ def fetch_runs(since, repo=None):
     if result.returncode != 0:
         raise BackfillError(_gh_error_message(result))
 
-    pages = json.loads(result.stdout)
-    runs = [run for page in pages for run in page['workflow_runs']]
-
-    # GitHub limits the number of results of a filtered query
-    total = pages[0]['total_count']
-    if len(runs) < total:
-        print(f'Warning: GitHub returned {len(runs)} of {total} runs. '
-              'Use a later --since date to import a complete range.',
-              file=sys.stderr)
-
-    return runs
+    return json.loads(result.stdout)
 
 def _gh_error_message(result):
     """
@@ -112,7 +140,7 @@ def runs_to_openmetrics(runs, step=60):
             (workflow_failures,
              lambda total, run: total + (run['conclusion'] == 'failure')),
             (workflow_duration,
-             lambda _, run: calculate_workflow_duration({'workflow_run': run})),
+             lambda _, run: _duration(run)),
         ]
 
         for metric, update in metrics:
@@ -120,11 +148,25 @@ def runs_to_openmetrics(runs, step=60):
 
     yield '# EOF\n'
 
+def _completed_at(run):
+    """
+    Timestamp at which a completed run finished. ``updated_at`` is the fallback
+    for runs without a completion time from their jobs.
+    """
+    return run.get('completed_at', run['updated_at'])
+
 def _completion_time(run):
     """
     Unix time at which a completed run finished
     """
-    return int(datetime.fromisoformat(run['updated_at']).timestamp())
+    return int(datetime.fromisoformat(_completed_at(run)).timestamp())
+
+def _duration(run):
+    """
+    Duration of a run, calculated as it is for webhook events
+    """
+    finished_run = {**run, 'updated_at': _completed_at(run)}
+    return calculate_workflow_duration({'workflow_run': finished_run})
 
 def _metric_lines(metric, update, completed_runs, step, end):
     """
@@ -199,7 +241,7 @@ def main(argv=None):
         f.writelines(runs_to_openmetrics(completed, args.step))
 
     workflows = {run['workflow_id'] for run in completed}
-    times = [run['updated_at'] for run in completed]
+    times = [_completed_at(run) for run in completed]
     print(f'Wrote {args.output}')
     print(f'  Completed runs: {len(completed)}')
     print(f'  Workflows: {len(workflows)}')

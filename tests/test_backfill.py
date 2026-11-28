@@ -79,6 +79,8 @@ def gh(monkeypatch):
         returncode = 0
         stdout = ''
         stderr = ''
+        # Maps a run id to the completion times of its jobs
+        job_times = {}
 
         def respond_with(self, *pages, total=None):
             if total is None:
@@ -89,10 +91,18 @@ def gh(monkeypatch):
 
         def run(self, command, **kwargs):
             self.commands.append(command)
+            stdout = self.stdout
+            if '/jobs?' in command[-1]:
+                run_id = int(command[-1].split('/')[-2])
+                jobs = [{'completed_at': time}
+                        for time in self.job_times.get(run_id, [])]
+                stdout = json.dumps([{'total_count': len(jobs), 'jobs': jobs}])
             return subprocess.CompletedProcess(
-                command, self.returncode, self.stdout, self.stderr)
+                command, self.returncode, stdout, self.stderr)
 
     fake = FakeGh()
+    fake.commands = []
+    fake.job_times = {}
     monkeypatch.setattr(subprocess, 'run', fake.run)
     return fake
 
@@ -102,6 +112,31 @@ def test_fetch_runs_combines_pages(gh, runs):
     assert fetch_runs(date(2025, 7, 1), 'owner/name') == runs
     assert gh.commands[0][-1] == \
         'repos/owner/name/actions/runs?per_page=100&created=%3E%3D2025-07-01'
+
+def test_fetch_runs_completion_time_from_jobs(gh, runs):
+    gh.respond_with(runs)
+    gh.job_times = {30001: ['2025-07-21T14:58:15Z',
+                            None,
+                            '2025-07-21T14:58:10Z']}
+    fetched = {run['id']: run for run in fetch_runs(date(2025, 7, 1))}
+
+    assert fetched[30001]['completed_at'] == '2025-07-21T14:58:15Z'
+    # Without job times there is nothing to add
+    assert 'completed_at' not in fetched[30002]
+    # Jobs are not requested for the run still in progress
+    assert not any('/30003/' in command[-1] for command in gh.commands)
+
+def test_completed_at_overrides_updated_at(runs):
+    run = {**runs[3],
+           'updated_at': '2025-12-01T00:00:00Z',
+           'completed_at': '2025-07-21T14:58:15Z'}
+    document = ''.join(runs_to_openmetrics([run]))
+    samples = [sample
+               for family in text_string_to_metric_families(document)
+               for sample in family.samples]
+
+    assert max(float(s.timestamp) for s in samples) == unix_time('14:59:00')
+    assert samples[-1].value == 15
 
 def test_fetch_runs_current_repo(gh):
     gh.respond_with([])
