@@ -1,7 +1,12 @@
 import pytest
 import json
-from datetime import datetime
-from gha_prometheus.backfill import runs_to_openmetrics
+import subprocess
+from datetime import date, datetime
+from gha_prometheus.backfill import (BackfillError,
+                                     fetch_runs,
+                                     main,
+                                     parse_args,
+                                     runs_to_openmetrics)
 from prometheus_client.openmetrics.parser import text_string_to_metric_families
 
 def unix_time(time):
@@ -63,3 +68,96 @@ def test_target_labels(runs):
 
 def test_no_completed_runs():
     assert list(runs_to_openmetrics([])) == ['# EOF\n']
+
+@pytest.fixture()
+def gh(monkeypatch):
+    """
+    Replace gh with a fake which records commands and returns a canned result
+    """
+    class FakeGh:
+        commands = []
+        returncode = 0
+        stdout = ''
+        stderr = ''
+
+        def respond_with(self, *pages, total=None):
+            if total is None:
+                total = sum(len(page) for page in pages)
+            self.stdout = json.dumps(
+                [{'total_count': total, 'workflow_runs': page}
+                 for page in pages])
+
+        def run(self, command, **kwargs):
+            self.commands.append(command)
+            return subprocess.CompletedProcess(
+                command, self.returncode, self.stdout, self.stderr)
+
+    fake = FakeGh()
+    monkeypatch.setattr(subprocess, 'run', fake.run)
+    return fake
+
+def test_fetch_runs_combines_pages(gh, runs):
+    gh.respond_with(runs[:2], runs[2:])
+
+    assert fetch_runs(date(2025, 7, 1), 'owner/name') == runs
+    assert gh.commands[0][-1] == \
+        'repos/owner/name/actions/runs?per_page=100&created=%3E%3D2025-07-01'
+
+def test_fetch_runs_current_repo(gh):
+    gh.respond_with([])
+    fetch_runs(date(2025, 7, 1))
+
+    assert gh.commands[0][-1].startswith('repos/{owner}/{repo}/')
+
+def test_fetch_runs_warns_when_truncated(gh, runs, capsys):
+    gh.respond_with(runs, total=2000)
+    fetch_runs(date(2025, 7, 1))
+
+    assert 'returned 5 of 2000 runs' in capsys.readouterr().err
+
+@pytest.mark.parametrize('returncode,stderr,message', [
+    (4, '', 'gh auth login'),
+    (1, 'gh: Not Found (HTTP 404)', 'Repository not found'),
+    (1, 'gh: API rate limit exceeded (HTTP 403)', 'rate limit reached'),
+    (1, 'something else', 'gh failed: something else'),
+])
+def test_fetch_runs_errors(gh, returncode, stderr, message):
+    gh.returncode = returncode
+    gh.stderr = stderr
+
+    with pytest.raises(BackfillError, match=message):
+        fetch_runs(date(2025, 7, 1))
+
+def test_fetch_runs_gh_not_installed(monkeypatch):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, 'run', missing)
+
+    with pytest.raises(BackfillError, match='not installed'):
+        fetch_runs(date(2025, 7, 1))
+
+def test_main_writes_file(gh, runs, tmp_path, capsys):
+    gh.respond_with(runs)
+    output = tmp_path / 'openmetrics.txt'
+
+    assert main(['--output', str(output)]) == 0
+    assert output.read_text() == ''.join(runs_to_openmetrics(runs))
+    assert 'Completed runs: 4' in capsys.readouterr().out
+
+def test_main_no_completed_runs(gh, tmp_path, capsys):
+    gh.respond_with([])
+    output = tmp_path / 'openmetrics.txt'
+
+    assert main(['--output', str(output)]) == 1
+    assert not output.exists()
+    assert 'no completed runs' in capsys.readouterr().err
+
+@pytest.mark.parametrize('arguments', [
+    ['--step', '0'],
+    ['--step', '300'],
+    ['--since', 'yesterday'],
+])
+def test_invalid_arguments(arguments):
+    with pytest.raises(SystemExit):
+        parse_args(arguments)

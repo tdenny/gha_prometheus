@@ -1,10 +1,18 @@
 """
-Convert historical GitHub Actions workflow runs to OpenMetrics, for use with
+Import historical GitHub Actions workflow runs as OpenMetrics, for use with
 ``promtool tsdb create-blocks-from openmetrics``.
+
+Runs are fetched with the GitHub CLI, ``gh``::
+
+    python -m gha_prometheus.backfill --repo owner/name
 """
 
+import argparse
+import json
+import subprocess
+import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 
 from gha_prometheus.metrics import (workflow_runs,
                                     workflow_failures,
@@ -14,6 +22,65 @@ from gha_prometheus.workflow_run_consumer import calculate_workflow_duration
 
 # Match the labels Prometheus adds when scraping with tests/prometheus.yml
 TARGET_LABELS = 'job="gha_prometheus",instance="gha_prometheus:80"'
+
+DEFAULT_DAYS = 90
+# Prometheus only looks back 5 minutes for a sample when evaluating a query
+MAX_STEP = 299
+# Exit code gh uses when authentication is required
+GH_AUTH_EXIT_CODE = 4
+
+class BackfillError(Exception):
+    """
+    A failure to report to the user without a traceback
+    """
+
+def fetch_runs(since, repo=None):
+    """
+    Fetch the workflow runs created on or after the date ``since``.
+
+    ``repo`` is an ``owner/name`` string. By default, ``gh`` determines the
+    repository from the current directory.
+    """
+    # gh fills in the {owner}/{repo} placeholder itself
+    repo = repo or '{owner}/{repo}'
+    command = ['gh', 'api', '--paginate', '--slurp',
+               f'repos/{repo}/actions/runs'
+               f'?per_page=100&created=%3E%3D{since.isoformat()}']
+
+    try:
+        result = subprocess.run(command, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise BackfillError('The GitHub CLI, gh, is not installed. '
+                            'See https://cli.github.com')
+
+    if result.returncode != 0:
+        raise BackfillError(_gh_error_message(result))
+
+    pages = json.loads(result.stdout)
+    runs = [run for page in pages for run in page['workflow_runs']]
+
+    # GitHub limits the number of results of a filtered query
+    total = pages[0]['total_count']
+    if len(runs) < total:
+        print(f'Warning: GitHub returned {len(runs)} of {total} runs. '
+              'Use a later --since date to import a complete range.',
+              file=sys.stderr)
+
+    return runs
+
+def _gh_error_message(result):
+    """
+    Describe why a gh command failed
+    """
+    error = result.stderr.strip()
+    if result.returncode == GH_AUTH_EXIT_CODE:
+        return 'gh is not logged in. Run: gh auth login'
+    if 'HTTP 404' in error:
+        return ('Repository not found. Check the name and that your gh '
+                'account has access to it.')
+    if 'rate limit' in error.lower():
+        return 'GitHub API rate limit reached. Try again later.'
+    return f'gh failed: {error}'
 
 def runs_to_openmetrics(runs, step=60):
     """
@@ -85,3 +152,62 @@ def _metric_lines(metric, update, completed_runs, step, end):
 
             if value is not None:
                 yield f'{sample_name}{{{labels}}} {value} {timestamp}\n'
+
+def _step(value):
+    step = int(value)
+    if not 1 <= step <= MAX_STEP:
+        raise argparse.ArgumentTypeError(
+            f'must be between 1 and {MAX_STEP} seconds')
+    return step
+
+def parse_args(argv=None):
+    default_since = (datetime.now(timezone.utc).date()
+                     - timedelta(days=DEFAULT_DAYS))
+    parser = argparse.ArgumentParser(
+        prog='python -m gha_prometheus.backfill',
+        description='Export GitHub Actions workflow run history as '
+                    'OpenMetrics.')
+    parser.add_argument('--repo', metavar='OWNER/NAME',
+                        help='repository to import (default: the repository '
+                             'of the current directory)')
+    parser.add_argument('--since', type=date.fromisoformat,
+                        default=default_since, metavar='YYYY-MM-DD',
+                        help='import runs created on or after this date '
+                             f'(default: {DEFAULT_DAYS} days ago)')
+    parser.add_argument('--step', type=_step, default=60, metavar='SECONDS',
+                        help='interval between samples (default: %(default)s)')
+    parser.add_argument('--output', default='openmetrics.txt', metavar='FILE',
+                        help='file to write (default: %(default)s)')
+    return parser.parse_args(argv)
+
+def main(argv=None):
+    args = parse_args(argv)
+
+    try:
+        runs = fetch_runs(args.since, args.repo)
+    except BackfillError as error:
+        print(f'Error: {error}', file=sys.stderr)
+        return 1
+
+    completed = [run for run in runs if run['status'] == 'completed']
+    if not completed:
+        print(f'Error: no completed runs found since {args.since}. '
+              'Try an earlier --since date.', file=sys.stderr)
+        return 1
+
+    with open(args.output, 'w') as f:
+        f.writelines(runs_to_openmetrics(completed, args.step))
+
+    workflows = {run['workflow_id'] for run in completed}
+    times = [run['updated_at'] for run in completed]
+    print(f'Wrote {args.output}')
+    print(f'  Completed runs: {len(completed)}')
+    print(f'  Workflows: {len(workflows)}')
+    print(f'  First completion: {min(times)}')
+    print(f'  Last completion: {max(times)}')
+    print('\nCreate Prometheus blocks with:')
+    print(f'  promtool tsdb create-blocks-from openmetrics {args.output}')
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())
