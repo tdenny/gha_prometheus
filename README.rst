@@ -57,7 +57,7 @@ Execute integration tests:
 
 .. code-block::
 
-   podman compose up -d
+   podman compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
    pytest tests/test_integration.py
 
 Running Grafana
