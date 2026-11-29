@@ -51,7 +51,7 @@ Execute unit tests:
 
 .. code-block::
 
-   pytest tests/test_app.py tests/test_backfill.py
+   pytest tests/test_app.py tests/test_backfill.py tests/test_github_api.py
 
 Execute integration tests:
 
