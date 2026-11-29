@@ -8,7 +8,7 @@ from functools import lru_cache
 
 import requests
 
-API_URL = 'https://api.github.com'
+DEFAULT_API_URL = 'https://api.github.com'
 # GitHub gives up on a webhook delivery after 10 seconds
 TIMEOUT = 5
 REPOSITORY_PATTERN = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
@@ -24,7 +24,8 @@ def fetch_workflow_id(repository, run_id):
     The ID of the workflow which the run ``run_id`` belongs to.
 
     ``repository`` is an ``owner/name`` string. Private repositories need a
-    token in the ``GITHUB_TOKEN`` environment variable.
+    token in the ``GITHUB_TOKEN`` environment variable. The
+    ``GITHUB_API_URL`` environment variable overrides the API address.
 
     Results are cached, since the jobs of a run share a workflow. Failures are
     not cached.
@@ -33,7 +34,8 @@ def fetch_workflow_id(repository, run_id):
     if not REPOSITORY_PATTERN.fullmatch(repository):
         raise GitHubAPIError(f'Invalid repository name: {repository!r}')
 
-    url = f'{API_URL}/repos/{repository}/actions/runs/{int(run_id)}'
+    api_url = os.environ.get('GITHUB_API_URL', DEFAULT_API_URL)
+    url = f'{api_url}/repos/{repository}/actions/runs/{int(run_id)}'
     headers = {'Accept': 'application/vnd.github+json'}
 
     token = os.environ.get('GITHUB_TOKEN')
