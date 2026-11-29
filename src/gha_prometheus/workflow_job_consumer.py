@@ -1,9 +1,13 @@
+import logging
+
 from gha_prometheus.exceptions import (BadGatewayGitHubAPI,
                                        BadRequestMissingField)
 from gha_prometheus.github_api import GitHubAPIError, fetch_workflow_id
 from gha_prometheus.metrics import (job_runs,
                                     job_successes,
                                     job_failures)
+
+logger = logging.getLogger(__name__)
 
 def consume_workflow_job_event(payload):
     validate_workflow_job_payload(payload)
@@ -24,7 +28,8 @@ def look_up_workflow_id(payload):
     try:
         return fetch_workflow_id(payload['repository']['full_name'],
                                  payload['workflow_job']['run_id'])
-    except GitHubAPIError:
+    except GitHubAPIError as error:
+        logger.error(error)
         raise BadGatewayGitHubAPI()
 
 def validate_workflow_job_payload(payload):

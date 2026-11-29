@@ -147,7 +147,7 @@ def test_incomplete_workflow_job_not_looked_up(client, lookups):
     assert response.status_code == 200
     assert not lookups
 
-def test_workflow_job_lookup_failure(client, monkeypatch):
+def test_workflow_job_lookup_failure(client, monkeypatch, caplog):
     def fail(repository, run_id):
         raise GitHubAPIError('unreachable')
 
@@ -163,6 +163,7 @@ def test_workflow_job_lookup_failure(client, monkeypatch):
 
     assert response.status_code == 502
     assert response.json['message'] == 'GitHub API request failed'
+    assert 'unreachable' in caplog.text
     assert client.get('/metrics').get_data() == metrics_before
 
 def test_invalid_workflow_run_payload(client):
