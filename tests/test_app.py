@@ -1,6 +1,8 @@
 import pytest
 import json
+from gha_prometheus import workflow_job_consumer
 from gha_prometheus.app import app
+from gha_prometheus.github_api import GitHubAPIError
 from gha_prometheus.workflow_job_consumer import validate_workflow_job_payload
 from gha_prometheus.workflow_run_consumer import calculate_workflow_duration
 from gha_prometheus.workflow_run_consumer import validate_workflow_run_payload
@@ -13,6 +15,21 @@ def client():
         "TESTING": True,
         })
     return app.test_client()
+
+@pytest.fixture(autouse=True)
+def lookups(monkeypatch):
+    """
+    Replace the GitHub API lookup with a fake which records its arguments
+    """
+    calls = []
+
+    def fake_fetch_workflow_id(repository, run_id):
+        calls.append((repository, run_id))
+        return 1
+
+    monkeypatch.setattr(workflow_job_consumer, 'fetch_workflow_id',
+                        fake_fetch_workflow_id)
+    return calls
 
 def test_no_event_header(client):
     with open('tests/payloads/valid_workflow_run.json', 'r') as f:
@@ -93,7 +110,7 @@ def test_workflow_run_metrics_recorded(client):
     assert "githubactions_workflow_run" in metric_names
     assert "githubactions_workflow_run_duration_seconds" in metric_names
 
-def test_workflow_job_metrics_recorded(client):
+def test_workflow_job_metrics_recorded(client, lookups):
     with open('tests/payloads/valid_workflow_job.json', 'r') as f:
         test_payload = json.load(f)
     response = client.post('/webhook',
@@ -113,6 +130,40 @@ def test_workflow_job_metrics_recorded(client):
     # Note prometheus_client strips the 'total' suffix from the metric name
     assert "githubactions_workflow_job" in metric_names
     assert "githubactions_workflow_job_success" in metric_names
+
+    assert ('githubactions_workflow_job_total'
+            '{job_name="Unit tests",workflow_id="1"}') \
+        in response.get_data(as_text=True)
+    assert lookups == [('tdenny/gha_prometheus', 30041)]
+
+def test_incomplete_workflow_job_not_looked_up(client, lookups):
+    with open('tests/payloads/valid_workflow_job.json', 'r') as f:
+        test_payload = {**json.load(f), 'action': 'in_progress'}
+    response = client.post('/webhook',
+                           json=test_payload,
+                           content_type='application/json',
+                           headers={'X-GitHub-Event': 'workflow_job'})
+
+    assert response.status_code == 200
+    assert not lookups
+
+def test_workflow_job_lookup_failure(client, monkeypatch):
+    def fail(repository, run_id):
+        raise GitHubAPIError('unreachable')
+
+    monkeypatch.setattr(workflow_job_consumer, 'fetch_workflow_id', fail)
+    metrics_before = client.get('/metrics').get_data()
+
+    with open('tests/payloads/valid_workflow_job.json', 'r') as f:
+        test_payload = json.load(f)
+    response = client.post('/webhook',
+                           json=test_payload,
+                           content_type='application/json',
+                           headers={'X-GitHub-Event': 'workflow_job'})
+
+    assert response.status_code == 502
+    assert response.json['message'] == 'GitHub API request failed'
+    assert client.get('/metrics').get_data() == metrics_before
 
 def test_invalid_workflow_run_payload(client):
     with open('tests/payloads/invalid_workflow_run.json', 'r') as f:

@@ -1,4 +1,6 @@
-from gha_prometheus.exceptions import BadRequestMissingField
+from gha_prometheus.exceptions import (BadGatewayGitHubAPI,
+                                       BadRequestMissingField)
+from gha_prometheus.github_api import GitHubAPIError, fetch_workflow_id
 from gha_prometheus.metrics import (job_runs,
                                     job_successes,
                                     job_failures)
@@ -7,13 +9,23 @@ def consume_workflow_job_event(payload):
     validate_workflow_job_payload(payload)
 
     if payload['action'] == 'completed':
-        workflow_job_id = payload['workflow_job']['id']
-        workflow_run_id = payload['workflow_job']['run_id']
-        increment_job_run(workflow_run_id, workflow_job_id)
+        workflow_id = look_up_workflow_id(payload)
+        job_name = payload['workflow_job']['name']
+        increment_job_run(workflow_id, job_name)
         if payload['workflow_job']['conclusion'] == 'success':
-            increment_job_success(workflow_run_id, workflow_job_id)
+            increment_job_success(workflow_id, job_name)
         elif payload['workflow_job']['conclusion'] == 'failure':
-            increment_job_failure(workflow_run_id, workflow_job_id)
+            increment_job_failure(workflow_id, job_name)
+
+def look_up_workflow_id(payload):
+    """
+    The workflow ID of a job, which workflow_job payloads do not include
+    """
+    try:
+        return fetch_workflow_id(payload['repository']['full_name'],
+                                 payload['workflow_job']['run_id'])
+    except GitHubAPIError:
+        raise BadGatewayGitHubAPI()
 
 def validate_workflow_job_payload(payload):
     """
@@ -23,26 +35,26 @@ def validate_workflow_job_payload(payload):
     missing_fields = []
     if "workflow_job" not in fields:
         missing_fields.append("workflow_job")
+    if "repository" not in fields:
+        missing_fields.append("repository")
 
     if missing_fields:
         raise BadRequestMissingField(missing_fields)
 
-def increment_job_run(run_id, job_id):
+def increment_job_run(workflow_id, job_name):
     job_runs.labels(
-        workflow_run_id=run_id,
-        workflow_job_id=job_id
+        workflow_id=workflow_id,
+        job_name=job_name
     ).inc()
 
-def increment_job_success(run_id, job_id):
+def increment_job_success(workflow_id, job_name):
     job_successes.labels(
-        workflow_run_id=run_id,
-        workflow_job_id=job_id
+        workflow_id=workflow_id,
+        job_name=job_name
     ).inc()
 
-def increment_job_failure(run_id, job_id):
+def increment_job_failure(workflow_id, job_name):
     job_failures.labels(
-        workflow_run_id=run_id,
-        workflow_job_id=job_id
+        workflow_id=workflow_id,
+        job_name=job_name
     ).inc()
-
-
