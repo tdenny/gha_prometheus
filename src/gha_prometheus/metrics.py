@@ -14,10 +14,10 @@ workflow_duration = Gauge('githubactions_workflow_run_duration_seconds',
                           ['workflow_id'])
 job_runs = Counter('githubactions_workflow_job_total',
                    'Number of workflow job executions',
-                   ['workflow_run_id', 'workflow_job_id'])
+                   ['workflow_id', 'job_name'])
 job_successes = Counter('githubactions_workflow_job_success_total',
                         'Number of successful workflow job runs',
-                        ['workflow_run_id', 'workflow_job_id'])
+                        ['workflow_id', 'job_name'])
 job_failures = Counter('githubactions_workflow_job_failure_total',
                        'Number of failed workflow job runs',
-                       ['workflow_run_id','workflow_job_id'])
+                       ['workflow_id', 'job_name'])

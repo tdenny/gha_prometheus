@@ -4,6 +4,10 @@
     "id": 48831014846,
     "conclusion": "failure",
     "run_id": 30041,
-    "workflow_name": "Tests"
+    "workflow_name": "Tests",
+    "name": "Unit tests"
+  },
+  "repository": {
+    "full_name": "tdenny/gha_prometheus"
   }
 }

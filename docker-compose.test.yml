@@ -1,0 +1,18 @@
+# Answer GitHub API requests with canned responses for the integration tests.
+# Use together with docker-compose.yml.
+services:
+  gha_prometheus:
+    environment:
+      GITHUB_API_URL: http://github_stub
+      # Overwrite. The stub needs no token
+      GITHUB_TOKEN: ""
+    depends_on:
+      - github_stub
+
+  github_stub:
+    image: python:3.12-alpine
+    command: ["python", "-m", "http.server", "80", "--directory", "/stub"]
+    networks:
+      - test-network
+    volumes:
+      - ./tests/github_stub:/stub:ro,Z

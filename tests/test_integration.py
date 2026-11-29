@@ -62,19 +62,19 @@ def test_prometheus_scrapes_metrics():
     assert prometheus_response.metric_name == "githubactions_workflow_run_failure_total"
     assert prometheus_response.metric_value == "1"
 
-    prom_query = {"query": 'githubactions_workflow_job_total{workflow_run_id="30041"}'}
+    prom_query = {"query": 'githubactions_workflow_job_total{workflow_id="1",job_name="Unit tests"}'}
     prometheus_response = query_prometheus(prom_query)
 
     assert prometheus_response.metric_name == "githubactions_workflow_job_total"
     assert prometheus_response.metric_value == "2"
 
-    prom_query = {"query": 'githubactions_workflow_job_success_total{workflow_run_id="30041"}'}
+    prom_query = {"query": 'githubactions_workflow_job_success_total{workflow_id="1",job_name="Unit tests"}'}
     prometheus_response = query_prometheus(prom_query)
 
     assert prometheus_response.metric_name == "githubactions_workflow_job_success_total"
     assert prometheus_response.metric_value == "1"
 
-    prom_query = {"query": 'githubactions_workflow_job_failure_total{workflow_run_id="30041"}'}
+    prom_query = {"query": 'githubactions_workflow_job_failure_total{workflow_id="1",job_name="Unit tests"}'}
     prometheus_response = query_prometheus(prom_query)
 
     assert prometheus_response.metric_name == "githubactions_workflow_job_failure_total"

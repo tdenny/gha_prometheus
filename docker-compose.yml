@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    environment:
+      # Passed on from your shell, to look up workflow IDs in private repos
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     networks:
       - test-network
     ports:

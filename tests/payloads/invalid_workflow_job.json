@@ -3,5 +3,8 @@
   "workflow_jorb": {
     "id": 9,
     "workflow_name": "Test jorbs"
+  },
+  "repository": {
+    "full_name": "tdenny/gha_prometheus"
   }
 }

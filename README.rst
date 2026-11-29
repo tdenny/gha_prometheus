@@ -22,12 +22,47 @@ the webhooks with the `GitHub CLI`_.
 
 .. code-block::
 
-   gh webhook forward --repo tdenny/gha_prometheus --events workflow_run --url
-   "http://localhost:8080/webhook
+   gh webhook forward --repo tdenny/gha_prometheus \
+      --events workflow_run,workflow_job --url "http://localhost:8080/webhook"
 
-Now, `workflow_run` webhook events will be forwarded to your locally running
-`gha_prometheus`. You can inspect the metrics page at
+Now, ``workflow_run`` and ``workflow_job`` webhook events will be forwarded to
+your locally running ``gha_prometheus``. You can inspect the metrics page at
 http://localhost:8080/metrics.
+
+GitHub Token
+------------
+
+``workflow_job`` events do not include a workflow ID, so the app requests it
+from the GitHub API when a job completes. Set ``GITHUB_TOKEN`` in the
+environment of the app before starting it:
+
+.. code-block::
+
+   export GITHUB_TOKEN=<your token>
+
+Private repositories require a token. A fine-grained token needs read access to
+the repository's Actions. Public repositories work without one, but GitHub then
+allows only 60 requests an hour. ``docker-compose.yml`` passes the variable on
+to the app.
+
+If a lookup fails, the app records nothing for the job and responds with a 502.
+You can redeliver the event from GitHub.
+
+Metrics
+-------
+
+Workflow run metrics are labelled with ``workflow_id``:
+
+* ``githubactions_workflow_run_total``
+* ``githubactions_workflow_run_success_total``
+* ``githubactions_workflow_run_failure_total``
+* ``githubactions_workflow_run_duration_seconds``
+
+Workflow job metrics are labelled with ``workflow_id`` and ``job_name``:
+
+* ``githubactions_workflow_job_total``
+* ``githubactions_workflow_job_success_total``
+* ``githubactions_workflow_job_failure_total``
 
 Import Data From Your Repo
 --------------------------
@@ -51,13 +86,13 @@ Execute unit tests:
 
 .. code-block::
 
-   pytest tests/test_app.py tests/test_backfill.py
+   pytest tests/test_app.py tests/test_backfill.py tests/test_github_api.py
 
 Execute integration tests:
 
 .. code-block::
 
-   podman compose up -d
+   podman compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
    pytest tests/test_integration.py
 
 Running Grafana
