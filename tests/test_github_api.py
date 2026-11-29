@@ -27,6 +27,8 @@ def api(monkeypatch):
     fake = FakeAPI()
     monkeypatch.setattr(requests, 'get', fake.get)
     monkeypatch.delenv('GITHUB_TOKEN', raising=False)
+    # GitHub Actions sets this variable
+    monkeypatch.delenv('GITHUB_API_URL', raising=False)
     fetch_workflow_id.cache_clear()
     return fake
 
@@ -42,6 +44,13 @@ def test_token(api, monkeypatch):
 
     _, headers = api.calls[0]
     assert headers['Authorization'] == 'Bearer secret'
+
+def test_api_url(api, monkeypatch):
+    monkeypatch.setenv('GITHUB_API_URL', 'http://github_stub')
+    fetch_workflow_id('owner/name', 30041)
+
+    url, _ = api.calls[0]
+    assert url == 'http://github_stub/repos/owner/name/actions/runs/30041'
 
 def test_results_are_cached(api):
     fetch_workflow_id('owner/name', 30041)
