@@ -1,0 +1,42 @@
+[
+  {
+    "id": 30004,
+    "workflow_id": 2,
+    "status": "completed",
+    "conclusion": "success",
+    "run_started_at": "2025-07-21T15:02:00Z",
+    "updated_at": "2025-07-21T15:02:45Z"
+  },
+  {
+    "id": 30003,
+    "workflow_id": 1,
+    "status": "in_progress",
+    "conclusion": null,
+    "run_started_at": "2025-07-21T15:04:00Z",
+    "updated_at": "2025-07-21T15:04:05Z"
+  },
+  {
+    "id": 30002,
+    "workflow_id": 1,
+    "status": "completed",
+    "conclusion": "failure",
+    "run_started_at": "2025-07-21T15:00:00Z",
+    "updated_at": "2025-07-21T15:00:30Z"
+  },
+  {
+    "id": 30001,
+    "workflow_id": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "run_started_at": "2025-07-21T14:58:00Z",
+    "updated_at": "2025-07-21T14:58:19Z"
+  },
+  {
+    "id": 30000,
+    "workflow_id": 1,
+    "status": "completed",
+    "conclusion": "cancelled",
+    "run_started_at": "2025-07-21T14:57:00Z",
+    "updated_at": "2025-07-21T14:58:00Z"
+  }
+]

@@ -29,6 +29,13 @@ Now, `workflow_run` webhook events will be forwarded to your locally running
 `gha_prometheus`. You can inspect the metrics page at
 http://localhost:8080/metrics.
 
+Import Data From Your Repo
+--------------------------
+
+You can seed a local Prometheus with the workflow run history of a GitHub
+repository. See `backfilling from a repository
+<docs/prometheus_backfill/import_from_repo.rst>`__.
+
 Contributing
 ------------
 
@@ -44,7 +51,7 @@ Execute unit tests:
 
 .. code-block::
 
-   pytest tests/test_app.py
+   pytest tests/test_app.py tests/test_backfill.py
 
 Execute integration tests:
 

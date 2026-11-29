@@ -1,0 +1,46 @@
+# Load historical data into Prometheus before it starts. Use together with
+# docker-compose.yml:
+#
+#   python -m gha_prometheus.backfill --output backfill/openmetrics.txt
+#   docker compose -f docker-compose.yml -f docker-compose.backfill.yml up
+#
+# Data is imported only once. To import a new file, first remove the volume by
+# running the same command with "down -v" in place of "up".
+services:
+  backfill:
+    image: prom/prometheus
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ -e /prometheus/.backfilled ]; then
+          echo "Data already imported. Remove the volume to import again."
+          exit 0
+        fi
+        if [ ! -f /backfill/openmetrics.txt ]; then
+          echo "backfill/openmetrics.txt not found. See docker-compose.backfill.yml"
+          exit 1
+        fi
+        # Larger blocks than the 2 hour default load months of data much faster
+        promtool tsdb create-blocks-from --max-block-duration=744h \
+          openmetrics /backfill/openmetrics.txt /prometheus
+        touch /prometheus/.backfilled
+    network_mode: none
+    volumes:
+      # Mount the directory, so a missing file is not created as a directory
+      - ./backfill:/backfill:ro,Z
+      - prometheus-data:/prometheus
+
+  prometheus:
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # The default of 15 days would delete older imported data
+      - --storage.tsdb.retention.time=1y
+    depends_on:
+      backfill:
+        condition: service_completed_successfully
+    volumes:
+      - prometheus-data:/prometheus
+
+volumes:
+  prometheus-data:

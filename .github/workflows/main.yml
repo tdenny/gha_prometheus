@@ -25,7 +25,7 @@ jobs:
           pip install .
 
       - name: Execute unit tests
-        run: pytest tests/test_app.py
+        run: pytest tests/test_app.py tests/test_backfill.py
 
   integration-tests:
     name: "Integration tests"
