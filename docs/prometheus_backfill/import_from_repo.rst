@@ -2,7 +2,8 @@
 Import Data From Your Repo
 ==========================
 
-Seed a local Prometheus with the workflow run history of a GitHub repository.
+Seed a local Prometheus with the workflow run and job history of a GitHub
+repository.
 
 You need:
 
@@ -20,7 +21,7 @@ Install the app:
    pip install -r requirements.txt
    pip install -e .
 
-Fetch the run history:
+Fetch the run and job history:
 
 .. code-block::
 
@@ -32,10 +33,10 @@ Load it and start the test stack:
 
    docker compose -f docker-compose.yml -f docker-compose.backfill.yml up
 
-Query the imported metrics, such as ``githubactions_workflow_run_total``, at
-http://localhost:9090. Set the time range to cover the dates printed by the
-import. To graph them in Grafana, see `Running Grafana
-<../../README.rst#running-grafana>`__.
+Query the imported metrics, such as ``githubactions_workflow_run_total`` or
+``githubactions_workflow_job_total``, at http://localhost:9090. Set the time
+range to cover the dates printed by the import. To graph them in Grafana, see
+`Running Grafana <../../README.rst#running-grafana>`__.
 
 Data is imported only once. To import a new file, first remove the existing
 data. **This deletes everything stored by this Prometheus instance.**
@@ -64,8 +65,12 @@ Options
 Limitations
 -----------
 
-* Only workflow run metrics are imported, not job metrics.
-* Only the latest attempt of a re-run workflow is counted.
+* Only the latest attempt of a re-run workflow is counted, along with the jobs
+  of that attempt.
+* Jobs of runs which have not completed are not imported.
+* The file can be large. It grows with the date range and with the number of
+  workflows and distinct job names, including each matrix combination. To make
+  it smaller, use a later ``--since`` date or a larger ``--step``.
 * A run completes when its last job does, so durations may differ slightly from
   those recorded from webhooks. A run with no job completion time falls back to
   its last update time, which can be much later.

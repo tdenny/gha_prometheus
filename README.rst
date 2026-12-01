@@ -67,8 +67,8 @@ Workflow job metrics are labelled with ``workflow_id`` and ``job_name``:
 Import Data From Your Repo
 --------------------------
 
-You can seed a local Prometheus with the workflow run history of a GitHub
-repository. See `backfilling from a repository
+You can seed a local Prometheus with the workflow run and job history of a
+GitHub repository. See `backfilling from a repository
 <docs/prometheus_backfill/import_from_repo.rst>`__.
 
 Contributing
