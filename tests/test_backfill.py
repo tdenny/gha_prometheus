@@ -66,6 +66,69 @@ def test_target_labels(runs):
             assert sample.labels['job'] == 'gha_prometheus'
             assert sample.labels['instance'] == 'gha_prometheus:80'
 
+def job(name, conclusion, time):
+    completed_at = f'2025-07-21T{time}Z' if time else None
+    return {'name': name, 'conclusion': conclusion,
+            'completed_at': completed_at}
+
+@pytest.fixture()
+def job_series(runs):
+    """
+    Map (sample name, workflow_id, job_name) to a list of (timestamp, value)
+    tuples
+    """
+    jobs = {
+        30001: [job('Unit tests', 'success', '14:58:10'),
+                job('Lint', 'skipped', '14:58:05'),
+                job('Never finished', None, None)],
+        30002: [job('Unit tests', 'failure', '15:00:30')],
+        30004: [job('Unit tests', 'success', '15:02:45')],
+    }
+    runs = [{**run, 'jobs': jobs.get(run['id'], [])} for run in runs]
+    document = ''.join(runs_to_openmetrics(runs, step=60))
+    result = {}
+    for family in text_string_to_metric_families(document):
+        for sample in family.samples:
+            if 'job_name' in sample.labels:
+                key = (sample.name, sample.labels['workflow_id'],
+                       sample.labels['job_name'])
+                result.setdefault(key, []).append(
+                    (float(sample.timestamp), sample.value))
+    return result
+
+def test_job_counters(job_series):
+    def counts(metric):
+        return values(job_series[metric, '1', 'Unit tests'])
+
+    # Samples at 14:58 through 15:03
+    assert counts('githubactions_workflow_job_total') == [0, 1, 1, 2, 2, 2]
+    assert counts('githubactions_workflow_job_success_total') == \
+        [0, 1, 1, 1, 1, 1]
+    assert counts('githubactions_workflow_job_failure_total') == \
+        [0, 0, 0, 1, 1, 1]
+
+def test_job_series(job_series):
+    total = 'githubactions_workflow_job_total'
+
+    # Jobs are grouped by workflow and name, and need a completion time
+    assert {key[1:] for key in job_series} == \
+        {('1', 'Unit tests'), ('1', 'Lint'), ('2', 'Unit tests')}
+    # Any conclusion counts towards the total
+    assert job_series[total, '1', 'Lint'][-1] == (unix_time('15:03:00'), 1)
+    assert job_series[total, '2', 'Unit tests'][0] == \
+        (unix_time('15:02:00'), 0)
+
+def test_job_name_escaping(runs):
+    name = 'Test "quoted" \\ back\nslash, {braces}'
+    run = {**runs[3], 'jobs': [job(name, 'success', '14:58:10')]}
+    document = ''.join(runs_to_openmetrics([run]))
+    names = {sample.labels['job_name']
+             for family in text_string_to_metric_families(document)
+             for sample in family.samples
+             if 'job_name' in sample.labels}
+
+    assert names == {name}
+
 def test_no_completed_runs():
     assert list(runs_to_openmetrics([])) == ['# EOF\n']
 
@@ -94,7 +157,8 @@ def gh(monkeypatch):
             stdout = self.stdout
             if '/jobs?' in command[-1]:
                 run_id = int(command[-1].split('/')[-2])
-                jobs = [{'completed_at': time}
+                jobs = [{'name': 'Tests', 'conclusion': 'success',
+                         'completed_at': time}
                         for time in self.job_times.get(run_id, [])]
                 stdout = json.dumps([{'total_count': len(jobs), 'jobs': jobs}])
             return subprocess.CompletedProcess(
@@ -135,10 +199,8 @@ def test_fetch_runs_keeps_jobs(gh, runs):
     gh.job_times = {30001: ['2025-07-21T14:58:15Z', None]}
     fetched = {run['id']: run for run in fetch_runs(date(2025, 7, 1))}
 
-    assert fetched[30001]['jobs'] == [
-        {'completed_at': '2025-07-21T14:58:15Z'},
-        {'completed_at': None},
-    ]
+    assert [job['completed_at'] for job in fetched[30001]['jobs']] == \
+        ['2025-07-21T14:58:15Z', None]
     assert 'jobs' not in fetched[30003]
 
 def test_completed_at_overrides_updated_at(runs):

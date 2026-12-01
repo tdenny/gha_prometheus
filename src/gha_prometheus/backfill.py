@@ -1,8 +1,8 @@
 """
-Import historical GitHub Actions workflow runs as OpenMetrics, for use with
-``promtool tsdb create-blocks-from openmetrics``.
+Import historical GitHub Actions workflow runs and jobs as OpenMetrics, for use
+with ``promtool tsdb create-blocks-from openmetrics``.
 
-Runs are fetched with the GitHub CLI, ``gh``::
+They are fetched with the GitHub CLI, ``gh``::
 
     python -m gha_prometheus.backfill --repo owner/name
 """
@@ -14,7 +14,10 @@ import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from gha_prometheus.metrics import (workflow_runs,
+from gha_prometheus.metrics import (job_runs,
+                                    job_successes,
+                                    job_failures,
+                                    workflow_runs,
                                     workflow_failures,
                                     workflow_successes,
                                     workflow_duration)
@@ -116,39 +119,61 @@ def _gh_error_message(result):
 
 def runs_to_openmetrics(runs, step=60):
     """
-    Yield the lines of an OpenMetrics document describing the completed runs.
+    Yield the lines of an OpenMetrics document describing the completed runs
+    and their jobs.
 
-    ``runs`` holds workflow run objects as returned by the GitHub REST API.
-    Each series is sampled every ``step`` seconds. A workflow's series begin
-    just before its first run completes, so that the counters start at zero,
-    and all series end together after the last run completes.
+    ``runs`` holds workflow run objects as returned by the GitHub REST API,
+    each with an optional list of its job objects under ``jobs``. Each series
+    is sampled every ``step`` seconds. A series begins just before its first
+    run or job completes, so that the counters start at zero, and all series
+    end together after the last completion.
     """
+    # Both map a series' labels to its (completion time, run or job) tuples
     completed_runs = defaultdict(list)
+    completed_jobs = defaultdict(list)
     for run in runs:
-        if run['status'] == 'completed':
-            item = (_completion_time(run), run)
-            completed_runs[run['workflow_id']].append(item)
+        if run['status'] != 'completed':
+            continue
 
-    for workflow_runs_list in completed_runs.values():
-        workflow_runs_list.sort(key=lambda item: item[0])
+        workflow = ('workflow_id', run['workflow_id'])
+        item = (_unix_time(_completed_at(run)), run)
+        completed_runs[workflow,].append(item)
 
-    if completed_runs:
-        last = max(items[-1][0] for items in completed_runs.values())
-        # Round up to the next step so the final run is included
+        for job in run.get('jobs', []):
+            if job['completed_at']:
+                item = (_unix_time(job['completed_at']), job)
+                completed_jobs[workflow, ('job_name', job['name'])].append(item)
+
+    all_series = [*completed_runs.values(), *completed_jobs.values()]
+    for items in all_series:
+        items.sort(key=lambda item: item[0])
+
+    if all_series:
+        last = max(items[-1][0] for items in all_series)
+        # Round up to the next step so the final completion is included
         end = -(-last // step) * step
 
+        def count(total, _):
+            return total + 1
+
+        def count_successes(total, item):
+            return total + (item['conclusion'] == 'success')
+
+        def count_failures(total, item):
+            return total + (item['conclusion'] == 'failure')
+
         metrics = [
-            (workflow_runs, lambda total, run: total + 1),
-            (workflow_successes,
-             lambda total, run: total + (run['conclusion'] == 'success')),
-            (workflow_failures,
-             lambda total, run: total + (run['conclusion'] == 'failure')),
-            (workflow_duration,
-             lambda _, run: _duration(run)),
+            (workflow_runs, count, completed_runs),
+            (workflow_successes, count_successes, completed_runs),
+            (workflow_failures, count_failures, completed_runs),
+            (workflow_duration, lambda _, run: _duration(run), completed_runs),
+            (job_runs, count, completed_jobs),
+            (job_successes, count_successes, completed_jobs),
+            (job_failures, count_failures, completed_jobs),
         ]
 
-        for metric, update in metrics:
-            yield from _metric_lines(metric, update, completed_runs, step, end)
+        for metric, update, series in metrics:
+            yield from _metric_lines(metric, update, series, step, end)
 
     yield '# EOF\n'
 
@@ -159,11 +184,11 @@ def _completed_at(run):
     """
     return run.get('completed_at', run['updated_at'])
 
-def _completion_time(run):
+def _unix_time(timestamp):
     """
-    Unix time at which a completed run finished
+    Unix time, in whole seconds, of a GitHub timestamp
     """
-    return int(datetime.fromisoformat(_completed_at(run)).timestamp())
+    return int(datetime.fromisoformat(timestamp).timestamp())
 
 def _duration(run):
     """
@@ -172,9 +197,9 @@ def _duration(run):
     finished_run = {**run, 'updated_at': _completed_at(run)}
     return calculate_workflow_duration({'workflow_run': finished_run})
 
-def _metric_lines(metric, update, completed_runs, step, end):
+def _metric_lines(metric, update, series, step, end):
     """
-    Yield the metadata and samples of one metric for every workflow
+    Yield the metadata and samples of one metric for every series
     """
     family = metric.describe()[0]
     is_counter = family.type == 'counter'
@@ -183,8 +208,10 @@ def _metric_lines(metric, update, completed_runs, step, end):
     yield f'# HELP {family.name} {family.documentation}\n'
     yield f'# TYPE {family.name} {family.type}\n'
 
-    for workflow_id, items in sorted(completed_runs.items()):
-        labels = f'workflow_id="{workflow_id}",{TARGET_LABELS}'
+    for series_labels, items in sorted(series.items()):
+        labels = ','.join([f'{name}="{_escape(value)}"'
+                           for name, value in series_labels]
+                          + [TARGET_LABELS])
         # Counters start at zero, gauges have no value before the first run
         value = 0 if is_counter else None
         next_item = 0
@@ -199,6 +226,15 @@ def _metric_lines(metric, update, completed_runs, step, end):
             if value is not None:
                 yield f'{sample_name}{{{labels}}} {value} {timestamp}\n'
 
+def _escape(value):
+    """
+    Escape a label value as OpenMetrics requires
+    """
+    return (str(value)
+            .replace('\\', '\\\\')
+            .replace('"', '\\"')
+            .replace('\n', '\\n'))
+
 def _step(value):
     step = int(value)
     if not 1 <= step <= MAX_STEP:
@@ -211,7 +247,7 @@ def parse_args(argv=None):
                      - timedelta(days=DEFAULT_DAYS))
     parser = argparse.ArgumentParser(
         prog='python -m gha_prometheus.backfill',
-        description='Export GitHub Actions workflow run history as '
+        description='Export GitHub Actions workflow run and job history as '
                     'OpenMetrics.')
     parser.add_argument('--repo', metavar='OWNER/NAME',
                         help='repository to import (default: the repository '
@@ -245,10 +281,13 @@ def main(argv=None):
         f.writelines(runs_to_openmetrics(completed, args.step))
 
     workflows = {run['workflow_id'] for run in completed}
+    jobs = [job for run in completed for job in run['jobs']
+            if job['completed_at']]
     times = [_completed_at(run) for run in completed]
     print(f'Wrote {args.output}')
     print(f'  Completed runs: {len(completed)}')
     print(f'  Workflows: {len(workflows)}')
+    print(f'  Completed jobs: {len(jobs)}')
     print(f'  First completion: {min(times)}')
     print(f'  Last completion: {max(times)}')
     print('\nCreate Prometheus blocks with:')
