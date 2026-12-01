@@ -12,9 +12,14 @@ Test Locally
 ------------
 
 Try it out locally by starting the Flask app or Docker container, then forward
-the webhooks with the `GitHub CLI`_.
+the webhooks with the `GitHub CLI`_. The app requires a `webhook secret`_, so
+set one in the environment of both commands below.
 
 .. _GitHub CLI: https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/using-the-github-cli-to-forward-webhooks-for-testing#receiving-webhooks-with-github-cli
+
+.. code-block::
+
+   export GHA_PROMETHEUS_WEBHOOK_SECRET=<your secret>
 
 .. code-block::
 
@@ -23,11 +28,25 @@ the webhooks with the `GitHub CLI`_.
 .. code-block::
 
    gh webhook forward --repo tdenny/gha_prometheus \
-      --events workflow_run,workflow_job --url "http://localhost:8080/webhook"
+      --events workflow_run,workflow_job --url "http://localhost:8080/webhook" \
+      --secret "$GHA_PROMETHEUS_WEBHOOK_SECRET"
 
 Now, ``workflow_run`` and ``workflow_job`` webhook events will be forwarded to
 your locally running ``gha_prometheus``. You can inspect the metrics page at
 http://localhost:8080/metrics.
+
+Webhook Secret
+--------------
+
+The app checks the ``X-Hub-Signature-256`` header of each delivery against the
+secret in ``GHA_PROMETHEUS_WEBHOOK_SECRET``. Use a long random value, such as
+the output of ``openssl rand -hex 32``, and give GitHub the same value as the
+secret of the webhook. ``docker-compose.yml`` passes the variable on to the
+app.
+
+The app responds with a 401 to a delivery which is unsigned or signed with
+another secret. If the variable is unset, it responds to every delivery with a
+500. In both cases nothing is recorded.
 
 GitHub Token
 ------------
