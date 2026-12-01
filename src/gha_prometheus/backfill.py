@@ -201,7 +201,7 @@ def _metric_lines(metric, update, series, step, end):
     """
     Yield the metadata and samples of one metric for every series
     """
-    family = metric.describe()[0]
+    family = metric.new_family()
     is_counter = family.type == 'counter'
     sample_name = f'{family.name}_total' if is_counter else family.name
 
