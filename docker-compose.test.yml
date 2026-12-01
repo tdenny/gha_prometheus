@@ -15,6 +15,8 @@ services:
       <<: *dynamodb
       GHA_PROMETHEUS_STORE: dynamodb
       GHA_PROMETHEUS_DYNAMODB_TABLE: gha_prometheus
+      # Overwrite. The tests sign their payloads with this
+      GHA_PROMETHEUS_WEBHOOK_SECRET: integration-test-secret
       GITHUB_API_URL: http://github_stub
       # Overwrite. The stub needs no token
       GITHUB_TOKEN: ""

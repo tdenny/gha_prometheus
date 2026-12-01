@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import requests
 from time import monotonic, sleep
@@ -5,6 +7,9 @@ from time import monotonic, sleep
 import boto3
 
 from gha_prometheus.dynamodb_store import DynamoDBStore
+
+# Matches docker-compose.test.yml
+WEBHOOK_SECRET = b'integration-test-secret'
 
 class PrometheusResponse:
     """
@@ -24,12 +29,16 @@ class PrometheusResponse:
 def send_test_payload(payload_file, payload_event):
     webhook_endpoint = 'http://localhost:8080/webhook'
 
-    with open(payload_file, 'r') as f:
-        test_payload = json.load(f)
+    with open(payload_file, 'rb') as f:
+        body = f.read()
+    digest = hmac.new(WEBHOOK_SECRET, body, hashlib.sha256).hexdigest()
 
     app_response = requests.post(webhook_endpoint,
-                                 headers={'X-GitHub-Event': payload_event},
-                                 json=test_payload)
+                                 headers={'Content-Type': 'application/json',
+                                          'X-GitHub-Event': payload_event,
+                                          'X-Hub-Signature-256':
+                                              f'sha256={digest}'},
+                                 data=body)
 
     app_response.raise_for_status()
 

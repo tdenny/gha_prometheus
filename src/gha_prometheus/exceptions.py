@@ -1,6 +1,7 @@
 import json
 from flask import Response
-from werkzeug.exceptions import BadGateway, BadRequest
+from werkzeug.exceptions import (BadGateway, BadRequest, InternalServerError,
+                                 Unauthorized)
 
 class BadRequestMissingField(BadRequest):
     """
@@ -37,6 +38,40 @@ class BadGatewayGitHubAPI(BadGateway):
                 {
                     "status_code": self.code,
                     "message": "GitHub API request failed"
+                }
+            )
+        response = Response(json_response,
+                            self.code,
+                            content_type="application/json")
+        super().__init__(response=response)
+
+class UnauthorizedSignature(Unauthorized):
+    """
+    Unauthorized for a missing or incorrect webhook signature
+    """
+
+    def __init__(self):
+        json_response = json.dumps(
+                {
+                    "status_code": self.code,
+                    "message": "Missing or invalid X-Hub-Signature-256 header"
+                }
+            )
+        response = Response(json_response,
+                            self.code,
+                            content_type="application/json")
+        super().__init__(response=response)
+
+class InternalServerErrorNoWebhookSecret(InternalServerError):
+    """
+    Internal Server Error for an app without a webhook secret
+    """
+
+    def __init__(self):
+        json_response = json.dumps(
+                {
+                    "status_code": self.code,
+                    "message": "Webhook secret is not configured"
                 }
             )
         response = Response(json_response,

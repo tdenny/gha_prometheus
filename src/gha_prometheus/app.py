@@ -4,6 +4,7 @@ from prometheus_client import generate_latest
 
 from gha_prometheus.collector import StoreCollector
 from gha_prometheus.store_config import metric_store
+from gha_prometheus.webhook_signature import verify_signature
 from gha_prometheus.workflow_job_consumer import consume_workflow_job_event
 from gha_prometheus.workflow_run_consumer import consume_workflow_run_event
 
@@ -15,6 +16,10 @@ def receive_webhook():
     """
     Receive the workflow_run webhook event
     """
+    # Verify before acting on anything else in the request
+    verify_signature(request.get_data(),
+                     request.headers.get('X-Hub-Signature-256'))
+
     event = request.headers.get('X-GitHub-Event')
     if not event:
         return jsonify({"status": "error",
