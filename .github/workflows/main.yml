@@ -1,6 +1,7 @@
 name: "Tests"
 
 on:
+  pull_request:
   push:
     branches:
       - main
@@ -25,7 +26,7 @@ jobs:
           pip install .
 
       - name: Execute unit tests
-        run: pytest tests/test_app.py tests/test_backfill.py tests/test_github_api.py
+        run: pytest tests/test_app.py tests/test_backfill.py tests/test_github_api.py tests/test_store.py
 
   integration-tests:
     name: "Integration tests"
