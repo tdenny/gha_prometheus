@@ -48,7 +48,7 @@ def _families(metrics, series):
     Yield one family per metric. ``series`` holds (label values, values) pairs.
     """
     for metric, key in metrics:
-        family = metric.describe()[0]
+        family = metric.new_family()
         for label_values, values in series:
             # A series appears only once it has a value
             if key in values:
