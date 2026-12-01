@@ -3,7 +3,7 @@ from flask import abort, Flask, request, jsonify, Response
 from prometheus_client import generate_latest
 
 from gha_prometheus.collector import StoreCollector
-from gha_prometheus.store import metric_store
+from gha_prometheus.store_config import metric_store
 from gha_prometheus.workflow_job_consumer import consume_workflow_job_event
 from gha_prometheus.workflow_run_consumer import consume_workflow_run_event
 

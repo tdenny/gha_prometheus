@@ -1,7 +1,8 @@
 import pytest
 import json
-from gha_prometheus import workflow_job_consumer
-from gha_prometheus.app import app
+from gha_prometheus import workflow_job_consumer, workflow_run_consumer
+from gha_prometheus.app import app, collector
+from gha_prometheus.dynamodb_store import DynamoDBStore
 from gha_prometheus.github_api import GitHubAPIError
 from gha_prometheus.workflow_job_consumer import validate_workflow_job_payload
 from gha_prometheus.workflow_run_consumer import calculate_workflow_duration
@@ -165,6 +166,36 @@ def test_workflow_job_lookup_failure(client, monkeypatch, caplog):
     assert response.json['message'] == 'GitHub API request failed'
     assert 'unreachable' in caplog.text
     assert client.get('/metrics').get_data() == metrics_before
+
+@pytest.fixture()
+def failing_store(aws, monkeypatch):
+    """
+    Replace the store with one whose requests fail, as its table does not exist
+    """
+    store = DynamoDBStore('missing')
+    for module in (workflow_run_consumer, workflow_job_consumer):
+        monkeypatch.setattr(module, 'metric_store', store)
+    monkeypatch.setattr(collector, 'store', store)
+    # Respond as the app does outside of tests, rather than raise the error
+    monkeypatch.setitem(app.config, 'PROPAGATE_EXCEPTIONS', False)
+
+@pytest.mark.parametrize('event', ['workflow_run', 'workflow_job'])
+def test_store_write_failure(client, failing_store, event, caplog):
+    with open(f'tests/payloads/valid_{event}.json', 'r') as f:
+        test_payload = json.load(f)
+    response = client.post('/webhook',
+                           json=test_payload,
+                           content_type='application/json',
+                           headers={'X-GitHub-Event': event})
+
+    assert response.status_code == 500
+    assert 'ResourceNotFoundException' in caplog.text
+
+def test_store_read_failure(client, failing_store, caplog):
+    response = client.get('/metrics')
+
+    assert response.status_code == 500
+    assert 'ResourceNotFoundException' in caplog.text
 
 def test_invalid_workflow_run_payload(client):
     with open('tests/payloads/invalid_workflow_run.json', 'r') as f:
