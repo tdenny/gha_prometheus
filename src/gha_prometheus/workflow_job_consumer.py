@@ -3,7 +3,7 @@ import logging
 from gha_prometheus.exceptions import (BadGatewayGitHubAPI,
                                        BadRequestMissingField)
 from gha_prometheus.github_api import GitHubAPIError, fetch_workflow_id
-from gha_prometheus.store import metric_store
+from gha_prometheus.store_config import metric_store
 
 logger = logging.getLogger(__name__)
 

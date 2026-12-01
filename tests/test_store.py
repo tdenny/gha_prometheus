@@ -4,33 +4,15 @@ import boto3
 import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
-from moto import mock_aws
 from prometheus_client import generate_latest
 from prometheus_client.parser import text_string_to_metric_families
 
 from gha_prometheus.collector import StoreCollector
 from gha_prometheus.dynamodb_store import DynamoDBStore
 from gha_prometheus.store import InMemoryStore
+from gha_prometheus.store_config import create_store, StoreConfigError
 
 TABLE_NAME = 'metrics'
-
-
-@pytest.fixture
-def aws(monkeypatch):
-    """
-    Replace AWS with moto, ignoring any AWS configuration of this machine
-    """
-    for name in ('AWS_PROFILE', 'AWS_ENDPOINT_URL',
-                 'AWS_ENDPOINT_URL_DYNAMODB'):
-        monkeypatch.delenv(name, raising=False)
-    for name, value in (('AWS_ACCESS_KEY_ID', 'testing'),
-                        ('AWS_SECRET_ACCESS_KEY', 'testing'),
-                        ('AWS_SESSION_TOKEN', 'testing'),
-                        ('AWS_DEFAULT_REGION', 'us-east-1')):
-        monkeypatch.setenv(name, value)
-
-    with mock_aws():
-        yield
 
 
 @pytest.fixture
@@ -196,3 +178,43 @@ def test_dynamodb_failure_raises(aws, operation):
     # The table does not exist
     with pytest.raises(ClientError):
         operation(DynamoDBStore(TABLE_NAME))
+
+
+@pytest.mark.parametrize('kind', [None, '', 'memory'])
+def test_create_memory_store(monkeypatch, kind):
+    if kind is None:
+        monkeypatch.delenv('GHA_PROMETHEUS_STORE', raising=False)
+    else:
+        monkeypatch.setenv('GHA_PROMETHEUS_STORE', kind)
+
+    assert isinstance(create_store(), InMemoryStore)
+
+
+def test_create_dynamodb_store(aws, monkeypatch):
+    monkeypatch.setenv('GHA_PROMETHEUS_STORE', 'dynamodb')
+    monkeypatch.setenv('GHA_PROMETHEUS_DYNAMODB_TABLE', TABLE_NAME)
+
+    store = create_store()
+
+    assert isinstance(store, DynamoDBStore)
+    assert store.table_name == TABLE_NAME
+
+
+@pytest.mark.parametrize('table_name', [None, ''])
+def test_dynamodb_store_needs_table_name(monkeypatch, table_name):
+    monkeypatch.setenv('GHA_PROMETHEUS_STORE', 'dynamodb')
+    if table_name is None:
+        monkeypatch.delenv('GHA_PROMETHEUS_DYNAMODB_TABLE', raising=False)
+    else:
+        monkeypatch.setenv('GHA_PROMETHEUS_DYNAMODB_TABLE', table_name)
+
+    with pytest.raises(StoreConfigError,
+                       match='GHA_PROMETHEUS_DYNAMODB_TABLE'):
+        create_store()
+
+
+def test_unknown_store(monkeypatch):
+    monkeypatch.setenv('GHA_PROMETHEUS_STORE', 's3')
+
+    with pytest.raises(StoreConfigError, match="not 's3'"):
+        create_store()

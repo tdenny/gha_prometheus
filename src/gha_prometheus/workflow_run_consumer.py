@@ -1,6 +1,6 @@
 from datetime import datetime
 from gha_prometheus.exceptions import BadRequestMissingField
-from gha_prometheus.store import metric_store
+from gha_prometheus.store_config import metric_store
 
 def consume_workflow_run_event(payload):
     validate_workflow_run_payload(payload)

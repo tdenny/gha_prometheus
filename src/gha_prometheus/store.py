@@ -78,6 +78,3 @@ class InMemoryStore(Store):
         key = CONCLUSION_COUNTS.get(conclusion)
         if key:
             counts[key] = counts.get(key, 0) + 1
-
-
-metric_store = InMemoryStore()
