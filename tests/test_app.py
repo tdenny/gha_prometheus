@@ -1,14 +1,38 @@
-import pytest
+import hashlib
+import hmac
 import json
+import pytest
 from gha_prometheus import workflow_job_consumer, workflow_run_consumer
 from gha_prometheus.app import app, collector
 from gha_prometheus.dynamodb_store import DynamoDBStore
 from gha_prometheus.github_api import GitHubAPIError
+from gha_prometheus.webhook_signature import verify_signature
 from gha_prometheus.workflow_job_consumer import validate_workflow_job_payload
 from gha_prometheus.workflow_run_consumer import calculate_workflow_duration
 from gha_prometheus.workflow_run_consumer import validate_workflow_run_payload
 from gha_prometheus.exceptions import BadRequestMissingField
 from prometheus_client.parser import text_string_to_metric_families
+
+SECRET = 'test-secret'
+
+def sign(body, secret=SECRET):
+    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return f'sha256={digest}'
+
+def post_webhook(client, headers=None, **kwargs):
+    """
+    Post to the webhook endpoint, signing the body as GitHub would
+    """
+    if 'json' in kwargs:
+        kwargs['data'] = json.dumps(kwargs.pop('json'))
+    body = kwargs.get('data', '').encode()
+    headers = {'X-Hub-Signature-256': sign(body), **(headers or {})}
+
+    return client.post('/webhook', headers=headers, **kwargs)
+
+@pytest.fixture(autouse=True)
+def webhook_secret(monkeypatch):
+    monkeypatch.setenv('GHA_PROMETHEUS_WEBHOOK_SECRET', SECRET)
 
 @pytest.fixture()
 def client():
@@ -32,27 +56,86 @@ def lookups(monkeypatch):
                         fake_fetch_workflow_id)
     return calls
 
+def test_github_example_signature(monkeypatch):
+    # The test values from GitHub's documentation on validating deliveries
+    monkeypatch.setenv('GHA_PROMETHEUS_WEBHOOK_SECRET',
+                       "It's a Secret to Everybody")
+    signature = ('sha256=757107ea0eb2509fc211221cce984b8a'
+                 '37570b6d7586c22c46f4379c8b043e17')
+
+    assert verify_signature(b'Hello, World!', signature) is None
+
+@pytest.mark.parametrize('signature', [
+    None,
+    '',
+    sign(b'{}', secret='wrong-secret'),
+    sign(b'{"another": "body"}'),
+    sign(b'{}').removeprefix('sha256='),
+    'sha256=\xe9',
+])
+def test_invalid_signature(client, signature):
+    headers = {'X-GitHub-Event': 'ping'}
+    if signature is not None:
+        headers['X-Hub-Signature-256'] = signature
+    response = client.post('/webhook', data=b'{}', headers=headers)
+
+    assert response.status_code == 401
+    assert response.json['message'] == \
+        'Missing or invalid X-Hub-Signature-256 header'
+
+def test_unsigned_delivery_not_recorded(client, lookups):
+    metrics_before = client.get('/metrics').get_data()
+
+    for event in ('workflow_run', 'workflow_job'):
+        with open(f'tests/payloads/valid_{event}.json', 'r') as f:
+            test_payload = json.load(f)
+        response = client.post('/webhook',
+                               json=test_payload,
+                               headers={'X-GitHub-Event': event})
+
+        assert response.status_code == 401
+
+    assert not lookups
+    assert client.get('/metrics').get_data() == metrics_before
+
+@pytest.mark.parametrize('secret', [None, ''])
+def test_no_webhook_secret(client, monkeypatch, caplog, secret):
+    if secret is None:
+        monkeypatch.delenv('GHA_PROMETHEUS_WEBHOOK_SECRET')
+    else:
+        monkeypatch.setenv('GHA_PROMETHEUS_WEBHOOK_SECRET', secret)
+    # A signature made with an empty key must not be accepted
+    response = post_webhook(client,
+                            data='{}',
+                            headers={'X-GitHub-Event': 'ping',
+                                     'X-Hub-Signature-256': sign(b'{}', '')})
+
+    assert response.status_code == 500
+    assert response.json['message'] == 'Webhook secret is not configured'
+    assert 'GHA_PROMETHEUS_WEBHOOK_SECRET' in caplog.text
+    assert client.get('/metrics').status_code == 200
+
 def test_no_event_header(client):
     with open('tests/payloads/valid_workflow_run.json', 'r') as f:
         test_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json')
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json')
 
     assert response.status_code == 400
     assert response.json['message'] == 'Missing X-GitHub-Event header'
 
 def test_no_payload(client):
-    response = client.post('/webhook',
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_run'})
+    response = post_webhook(client,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_run'})
     assert response.status_code == 400
 
 def test_payload_not_json(client):
-    response = client.post('/webhook',
-                           data="Non-json payload",
-                           content_type='text/plain',
-                           headers={'X-GitHub-Event': 'workflow_run'})
+    response = post_webhook(client,
+                            data="Non-json payload",
+                            content_type='text/plain',
+                            headers={'X-GitHub-Event': 'workflow_run'})
     response_data = response.get_data()
 
     assert response.status_code == 415
@@ -93,10 +176,10 @@ def test_calculate_duration():
 def test_workflow_run_metrics_recorded(client):
     with open('tests/payloads/valid_workflow_run.json', 'r') as f:
         test_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_run'})
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_run'})
 
     assert response.status_code == 200
 
@@ -114,10 +197,10 @@ def test_workflow_run_metrics_recorded(client):
 def test_workflow_job_metrics_recorded(client, lookups):
     with open('tests/payloads/valid_workflow_job.json', 'r') as f:
         test_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_job'})
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_job'})
 
     assert response.status_code == 200
 
@@ -140,10 +223,10 @@ def test_workflow_job_metrics_recorded(client, lookups):
 def test_incomplete_workflow_job_not_looked_up(client, lookups):
     with open('tests/payloads/valid_workflow_job.json', 'r') as f:
         test_payload = {**json.load(f), 'action': 'in_progress'}
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_job'})
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_job'})
 
     assert response.status_code == 200
     assert not lookups
@@ -157,10 +240,10 @@ def test_workflow_job_lookup_failure(client, monkeypatch, caplog):
 
     with open('tests/payloads/valid_workflow_job.json', 'r') as f:
         test_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_job'})
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_job'})
 
     assert response.status_code == 502
     assert response.json['message'] == 'GitHub API request failed'
@@ -183,10 +266,10 @@ def failing_store(aws, monkeypatch):
 def test_store_write_failure(client, failing_store, event, caplog):
     with open(f'tests/payloads/valid_{event}.json', 'r') as f:
         test_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=test_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': event})
+    response = post_webhook(client,
+                            json=test_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': event})
 
     assert response.status_code == 500
     assert 'ResourceNotFoundException' in caplog.text
@@ -200,10 +283,10 @@ def test_store_read_failure(client, failing_store, caplog):
 def test_invalid_workflow_run_payload(client):
     with open('tests/payloads/invalid_workflow_run.json', 'r') as f:
         invalid_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=invalid_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_run'})
+    response = post_webhook(client,
+                            json=invalid_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_run'})
 
     assert response.status_code == 400
     assert response.json["message"] == "Invalid request payload"
@@ -213,10 +296,10 @@ def test_invalid_workflow_run_payload(client):
 def test_invalid_workflow_job_payload(client):
     with open('tests/payloads/invalid_workflow_job.json', 'r') as f:
         invalid_payload = json.load(f)
-    response = client.post('/webhook',
-                           json=invalid_payload,
-                           content_type='application/json',
-                           headers={'X-GitHub-Event': 'workflow_job'})
+    response = post_webhook(client,
+                            json=invalid_payload,
+                            content_type='application/json',
+                            headers={'X-GitHub-Event': 'workflow_job'})
 
     assert response.status_code == 400
     assert response.json["message"] == "Invalid request payload"
