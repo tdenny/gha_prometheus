@@ -48,6 +48,41 @@ to the app.
 If a lookup fails, the app records nothing for the job and responds with a 502.
 You can redeliver the event from GitHub.
 
+Storage
+-------
+
+The app keeps its counts in memory by default, so they are lost when it stops.
+To keep them in a DynamoDB table instead, create a table with a string
+partition key named ``workflow_id`` and a string sort key named ``series``. The
+app does not create the table, and the table should hold nothing else. For
+example, with the AWS CLI:
+
+.. code-block::
+
+   aws dynamodb create-table --table-name gha_prometheus \
+      --attribute-definitions AttributeName=workflow_id,AttributeType=S \
+         AttributeName=series,AttributeType=S \
+      --key-schema AttributeName=workflow_id,KeyType=HASH \
+         AttributeName=series,KeyType=RANGE \
+      --billing-mode PAY_PER_REQUEST
+
+Then set these variables in the environment of the app before starting it:
+
+.. code-block::
+
+   export GHA_PROMETHEUS_STORE=dynamodb
+   export GHA_PROMETHEUS_DYNAMODB_TABLE=gha_prometheus
+
+``GHA_PROMETHEUS_STORE`` accepts ``memory`` or ``dynamodb``. Configure the
+region and credentials the usual way for AWS, for example with
+``AWS_DEFAULT_REGION`` and ``AWS_PROFILE``. The app needs permission for
+``dynamodb:UpdateItem`` and ``dynamodb:Scan`` on the table.
+``docker-compose.yml`` does not pass any of these variables on to the app.
+
+If a request to the table fails, the app responds with a 500. After a failed
+webhook delivery, you can redeliver the event from GitHub. A completion can be
+counted twice if it was written but the response from DynamoDB was lost.
+
 Metrics
 -------
 
