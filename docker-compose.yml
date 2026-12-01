@@ -6,6 +6,8 @@ services:
     environment:
       # Passed on from your shell, to look up workflow IDs in private repos
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      # Also from your shell. Webhooks are rejected without it
+      GHA_PROMETHEUS_WEBHOOK_SECRET: ${GHA_PROMETHEUS_WEBHOOK_SECRET:-}
     networks:
       - test-network
     ports:
