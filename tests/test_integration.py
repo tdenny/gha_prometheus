@@ -2,6 +2,10 @@ import json
 import requests
 from time import monotonic, sleep
 
+import boto3
+
+from gha_prometheus.dynamodb_store import DynamoDBStore
+
 class PrometheusResponse:
     """
     Helper function to represent a response from a prometheus query.
@@ -53,7 +57,20 @@ def query_prometheus(query, expected_value, timeout=30):
             f'{timeout} seconds. Last {last_outcome}')
         sleep(0.5)
 
-def test_prometheus_scrapes_metrics():
+def read_dynamodb_local(monkeypatch):
+    """
+    The state which the app has stored in DynamoDB Local
+    """
+    monkeypatch.setenv('AWS_ENDPOINT_URL_DYNAMODB', 'http://localhost:8000')
+    monkeypatch.setenv('AWS_DEFAULT_REGION', 'us-east-1')
+    monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'local')
+    monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'local')
+    # Use a new session, which reads these variables
+    monkeypatch.setattr(boto3, 'DEFAULT_SESSION', None)
+
+    return DynamoDBStore('gha_prometheus').read()
+
+def test_prometheus_scrapes_metrics(monkeypatch):
     send_test_payload('tests/payloads/valid_workflow_run.json', 'workflow_run')
     send_test_payload('tests/payloads/valid_workflow_run_failed.json', 'workflow_run')
     send_test_payload('tests/payloads/valid_workflow_job.json', 'workflow_job')
@@ -94,3 +111,9 @@ def test_prometheus_scrapes_metrics():
 
     assert prometheus_response.metric_name == "githubactions_workflow_job_failure_total"
     assert prometheus_response.metric_value == "1"
+
+    # The app would pass the checks above with the in memory store too
+    state = read_dynamodb_local(monkeypatch)
+
+    assert state['workflows']['1']['runs'] == 2
+    assert state['jobs']['1']['Unit tests']['runs'] == 2

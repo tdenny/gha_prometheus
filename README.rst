@@ -130,6 +130,15 @@ Execute integration tests:
    podman compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
    pytest tests/test_integration.py
 
+``docker-compose.test.yml`` runs the app with the ``dynamodb`` store, backed by
+DynamoDB Local on port 8000, and creates its table. The table is held in
+memory, so its counts are lost when the stack is removed. The integration tests
+expect an empty table, so remove the stack before running them again:
+
+.. code-block::
+
+   podman compose -f docker-compose.yml -f docker-compose.test.yml down
+
 Running Grafana
 ---------------
 
