@@ -38,8 +38,8 @@ def fetch_runs(since, repo=None):
     """
     Fetch the workflow runs created on or after the date ``since``.
 
-    Completed runs gain a ``completed_at`` time taken from their jobs, which
-    costs at least one request per run.
+    Completed runs gain their ``jobs``, which costs at least one request per
+    run, and a ``completed_at`` time taken from those jobs.
 
     ``repo`` is an ``owner/name`` string. By default, ``gh`` determines the
     repository from the current directory.
@@ -59,24 +59,28 @@ def fetch_runs(since, repo=None):
 
     for run in runs:
         if run['status'] == 'completed':
-            completed_at = _fetch_completion_time(repo, run['id'])
+            run['jobs'] = _fetch_jobs(repo, run['id'])
+            completed_at = _last_completion_time(run['jobs'])
             if completed_at:
                 run['completed_at'] = completed_at
 
     return runs
 
-def _fetch_completion_time(repo, run_id):
+def _fetch_jobs(repo, run_id):
     """
-    The time the last job of a run completed, or None if no job reports one.
+    The jobs of the latest attempt of a run
+    """
+    pages = _gh_api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100')
+    return [job for page in pages for job in page['jobs']]
+
+def _last_completion_time(jobs):
+    """
+    The time the last of the jobs completed, or None if no job reports one.
 
     A run's ``updated_at`` can change long after the run has finished.
     """
-    pages = _gh_api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100')
     # Timestamps share one format, so they sort chronologically as strings
-    return max((job['completed_at']
-                for page in pages
-                for job in page['jobs']
-                if job['completed_at']),
+    return max((job['completed_at'] for job in jobs if job['completed_at']),
                default=None)
 
 def _gh_api(endpoint):

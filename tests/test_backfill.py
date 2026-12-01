@@ -109,7 +109,11 @@ def gh(monkeypatch):
 def test_fetch_runs_combines_pages(gh, runs):
     gh.respond_with(runs[:2], runs[2:])
 
-    assert fetch_runs(date(2025, 7, 1), 'owner/name') == runs
+    # Completed runs also gain their jobs, of which there are none here
+    expected = [{**run, 'jobs': []} if run['status'] == 'completed' else run
+                for run in runs]
+
+    assert fetch_runs(date(2025, 7, 1), 'owner/name') == expected
     assert gh.commands[0][-1] == \
         'repos/owner/name/actions/runs?per_page=100&created=%3E%3D2025-07-01'
 
@@ -125,6 +129,17 @@ def test_fetch_runs_completion_time_from_jobs(gh, runs):
     assert 'completed_at' not in fetched[30002]
     # Jobs are not requested for the run still in progress
     assert not any('/30003/' in command[-1] for command in gh.commands)
+
+def test_fetch_runs_keeps_jobs(gh, runs):
+    gh.respond_with(runs)
+    gh.job_times = {30001: ['2025-07-21T14:58:15Z', None]}
+    fetched = {run['id']: run for run in fetch_runs(date(2025, 7, 1))}
+
+    assert fetched[30001]['jobs'] == [
+        {'completed_at': '2025-07-21T14:58:15Z'},
+        {'completed_at': None},
+    ]
+    assert 'jobs' not in fetched[30003]
 
 def test_completed_at_overrides_updated_at(runs):
     run = {**runs[3],
