@@ -1,11 +1,16 @@
-FROM python:3.12
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
 
-COPY requirements.txt pyproject.toml README.rst LICENSE .
+COPY requirements.txt .
 
 RUN pip install -r requirements.txt
 
+COPY pyproject.toml README.rst LICENSE ./
 COPY src ./src
 
 RUN pip install .
