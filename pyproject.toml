@@ -17,6 +17,16 @@ classifiers = [
 ]
 license = "MIT"
 license-files = ["LICENSE"]
+dependencies = [
+    "boto3>=1.44.17",
+    "Flask>=3.1.1",
+    "prometheus_client>=0.22.1",
+    "requests>=2.32.4",
+]
+
+[project.optional-dependencies]
+# The WSGI server the container image runs
+server = ["gunicorn>=27.0.1"]
 
 [tool.pytest.ini_options]
 addopts = [
