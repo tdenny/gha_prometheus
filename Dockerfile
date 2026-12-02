@@ -6,14 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-
-RUN pip install -r requirements.txt
-
 COPY pyproject.toml README.rst LICENSE ./
 COPY src ./src
 
-RUN pip install .
+RUN pip install ".[server]"
 
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
