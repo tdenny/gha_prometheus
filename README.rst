@@ -13,13 +13,15 @@ Test Locally
 
 Try it out locally by starting the Flask app or Docker container, then forward
 the webhooks with the `GitHub CLI`_. The app requires a `webhook secret`_, so
-set one in the environment of both commands below.
+set one in the environment of both commands below, along with a
+`metrics token`_.
 
 .. _GitHub CLI: https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/using-the-github-cli-to-forward-webhooks-for-testing#receiving-webhooks-with-github-cli
 
 .. code-block::
 
    export GHA_PROMETHEUS_WEBHOOK_SECRET=<your secret>
+   export GHA_PROMETHEUS_METRICS_TOKEN=<your token>
 
 .. code-block::
 
@@ -33,7 +35,12 @@ set one in the environment of both commands below.
 
 Now, ``workflow_run`` and ``workflow_job`` webhook events will be forwarded to
 your locally running ``gha_prometheus``. You can inspect the metrics page at
-http://localhost:8080/metrics.
+http://localhost:8080/metrics, sending the `metrics token`_ as a bearer token:
+
+.. code-block::
+
+   curl -H "Authorization: Bearer $GHA_PROMETHEUS_METRICS_TOKEN" \
+      http://localhost:8080/metrics
 
 Webhook Secret
 --------------
@@ -47,6 +54,23 @@ app.
 The app responds with a 401 to a delivery which is unsigned or signed with
 another secret. If the variable is unset, it responds to every delivery with a
 500. In both cases nothing is recorded.
+
+Metrics Token
+-------------
+
+The app serves ``/metrics`` only to a request with the header
+``Authorization: Bearer <token>``, where the token is the value of
+``GHA_PROMETHEUS_METRICS_TOKEN``. Use a long random value, such as the output
+of ``openssl rand -hex 32``, and give Prometheus the same value, for example
+with ``authorization: credentials:`` in its scrape configuration.
+``docker-compose.yml`` passes the variable on to the app. The scrape
+configuration in ``tests/prometheus.yml`` which it uses sends the token
+``integration-test-token``, so set that value to see metrics in the bundled
+Prometheus.
+
+The app responds with a 401 to a request without the token or with another
+one. If the variable is unset, it responds to every request for ``/metrics``
+with a 500, while ``/webhook`` keeps working.
 
 GitHub Token
 ------------
