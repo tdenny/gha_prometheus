@@ -79,6 +79,16 @@ def read_dynamodb_local(monkeypatch):
 
     return DynamoDBStore('gha_prometheus').read()
 
+def test_metrics_require_token():
+    url = 'http://localhost:8080/metrics'
+
+    assert requests.get(url).status_code == 401
+    assert requests.get(url, headers={'Authorization': 'Bearer wrong'}
+                        ).status_code == 401
+    assert requests.get(url, headers={'Authorization':
+                                      'Bearer integration-test-token'}
+                        ).status_code == 200
+
 def test_prometheus_scrapes_metrics(monkeypatch):
     send_test_payload('tests/payloads/valid_workflow_run.json', 'workflow_run')
     send_test_payload('tests/payloads/valid_workflow_run_failed.json', 'workflow_run')

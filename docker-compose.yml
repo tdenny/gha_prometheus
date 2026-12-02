@@ -8,6 +8,8 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       # Also from your shell. Webhooks are rejected without it
       GHA_PROMETHEUS_WEBHOOK_SECRET: ${GHA_PROMETHEUS_WEBHOOK_SECRET:-}
+      # Also from your shell. Metrics are refused without it
+      GHA_PROMETHEUS_METRICS_TOKEN: ${GHA_PROMETHEUS_METRICS_TOKEN:-}
     networks:
       - test-network
     ports:
