@@ -1,7 +1,10 @@
 import hashlib
 import hmac
 import json
+import os
 import requests
+import shutil
+import subprocess
 from time import monotonic, sleep
 
 import boto3
@@ -65,6 +68,44 @@ def query_prometheus(query, expected_value, timeout=30):
             f'{query["query"]} did not reach {expected_value} within '
             f'{timeout} seconds. Last {last_outcome}')
         sleep(0.5)
+
+def compose_command():
+    """
+    The compose command for the stack the tests run against. Set
+    ``COMPOSE_COMMAND`` (for example ``podman compose``) to override the
+    default, which is ``docker compose`` or else ``podman compose``.
+    """
+    command = os.environ.get('COMPOSE_COMMAND')
+    if command:
+        return command.split()
+    runtime = 'docker' if shutil.which('docker') else 'podman'
+    return [runtime, 'compose']
+
+def fetch_samples():
+    """
+    The ``githubactions_`` sample lines which the app reports, sorted
+    """
+    response = requests.get('http://localhost:8080/metrics',
+                            headers={'Authorization':
+                                     'Bearer integration-test-token'},
+                            timeout=5)
+    response.raise_for_status()
+    return sorted(line for line in response.text.splitlines()
+                  if line.startswith('githubactions_'))
+
+def wait_for_metrics(timeout=60):
+    """
+    Wait until the app responds to a request for ``/metrics``
+    """
+    deadline = monotonic() + timeout
+    while True:
+        try:
+            return fetch_samples()
+        except requests.RequestException as error:
+            assert monotonic() < deadline, (
+                f'The app did not respond within {timeout} seconds: '
+                f'{error!r}')
+            sleep(0.5)
 
 def read_dynamodb_local(monkeypatch):
     """
@@ -136,3 +177,22 @@ def test_prometheus_scrapes_metrics(monkeypatch):
 
     assert state['workflows']['1']['runs'] == 2
     assert state['jobs']['1']['Unit tests']['runs'] == 2
+
+def test_metrics_survive_app_restart():
+    send_test_payload('tests/payloads/valid_workflow_run.json', 'workflow_run')
+    before = fetch_samples()
+
+    # Without it the comparison below would pass for an app that reports
+    # nothing
+    assert any(line.startswith('githubactions_workflow_run_total')
+               for line in before)
+
+    # Only the app restarts. DynamoDB Local keeps its table
+    subprocess.run([*compose_command(),
+                    '-f', 'docker-compose.yml',
+                    '-f', 'docker-compose.test.yml',
+                    'restart', 'gha_prometheus'],
+                   check=True, timeout=120)
+
+    # With the in memory store, the app would report nothing here
+    assert wait_for_metrics() == before
