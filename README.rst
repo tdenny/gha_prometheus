@@ -176,7 +176,10 @@ Execute integration tests:
 ``docker-compose.test.yml`` runs the app with the ``dynamodb`` store, backed by
 DynamoDB Local on port 8000, and creates its table. The table is held in
 memory, so its counts are lost when the stack is removed. The integration tests
-expect an empty table, so remove the stack before running them again:
+expect an empty table, so remove the stack before running them again. One test
+restarts the app container to check that its metrics are unchanged. It runs
+``docker compose``, or ``podman compose`` if ``docker`` is not installed. Set
+``COMPOSE_COMMAND`` to use another command.
 
 .. code-block::
 
