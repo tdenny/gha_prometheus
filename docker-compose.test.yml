@@ -17,6 +17,8 @@ services:
       GHA_PROMETHEUS_DYNAMODB_TABLE: gha_prometheus
       # Overwrite. The tests sign their payloads with this
       GHA_PROMETHEUS_WEBHOOK_SECRET: integration-test-secret
+      # Overwrite. tests/prometheus.yml scrapes with this
+      GHA_PROMETHEUS_METRICS_TOKEN: integration-test-token
       GITHUB_API_URL: http://github_stub
       # Overwrite. The stub needs no token
       GITHUB_TOKEN: ""

@@ -78,3 +78,38 @@ class InternalServerErrorNoWebhookSecret(InternalServerError):
                             self.code,
                             content_type="application/json")
         super().__init__(response=response)
+
+class UnauthorizedMetricsToken(Unauthorized):
+    """
+    Unauthorized for a missing or incorrect bearer token on the metrics
+    """
+
+    def __init__(self):
+        json_response = json.dumps(
+                {
+                    "status_code": self.code,
+                    "message": "Missing or invalid bearer token"
+                }
+            )
+        response = Response(json_response,
+                            self.code,
+                            content_type="application/json",
+                            headers={"WWW-Authenticate": "Bearer"})
+        super().__init__(response=response)
+
+class InternalServerErrorNoMetricsToken(InternalServerError):
+    """
+    Internal Server Error for an app without a metrics token
+    """
+
+    def __init__(self):
+        json_response = json.dumps(
+                {
+                    "status_code": self.code,
+                    "message": "Metrics token is not configured"
+                }
+            )
+        response = Response(json_response,
+                            self.code,
+                            content_type="application/json")
+        super().__init__(response=response)

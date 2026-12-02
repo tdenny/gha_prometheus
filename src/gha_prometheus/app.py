@@ -3,6 +3,7 @@ from flask import abort, Flask, request, jsonify, Response
 from prometheus_client import generate_latest
 
 from gha_prometheus.collector import StoreCollector
+from gha_prometheus.metrics_auth import verify_metrics_token
 from gha_prometheus.store_config import metric_store
 from gha_prometheus.webhook_signature import verify_signature
 from gha_prometheus.workflow_job_consumer import consume_workflow_job_event
@@ -35,6 +36,8 @@ def receive_webhook():
 
 @app.route('/metrics', methods=['GET'])
 def metrics():
+    verify_metrics_token(request.headers.get('Authorization'))
+
     return Response(generate_latest(collector), mimetype='text/plain; version=0.0.4; charset=utf-8')
 
 if __name__ == '__main__':
