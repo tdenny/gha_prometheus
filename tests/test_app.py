@@ -14,6 +14,7 @@ from gha_prometheus.exceptions import BadRequestMissingField
 from prometheus_client.parser import text_string_to_metric_families
 
 SECRET = 'test-secret'
+TOKEN = 'test-token'
 
 def sign(body, secret=SECRET):
     digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -34,12 +35,19 @@ def post_webhook(client, headers=None, **kwargs):
 def webhook_secret(monkeypatch):
     monkeypatch.setenv('GHA_PROMETHEUS_WEBHOOK_SECRET', SECRET)
 
+@pytest.fixture(autouse=True)
+def metrics_token(monkeypatch):
+    monkeypatch.setenv('GHA_PROMETHEUS_METRICS_TOKEN', TOKEN)
+
 @pytest.fixture()
 def client():
     app.config.update({
         "TESTING": True,
         })
-    return app.test_client()
+    client = app.test_client()
+    # Scrape as Prometheus would. A test can send another header instead
+    client.environ_base['HTTP_AUTHORIZATION'] = f'Bearer {TOKEN}'
+    return client
 
 @pytest.fixture(autouse=True)
 def lookups(monkeypatch):
@@ -114,6 +122,46 @@ def test_no_webhook_secret(client, monkeypatch, caplog, secret):
     assert response.json['message'] == 'Webhook secret is not configured'
     assert 'GHA_PROMETHEUS_WEBHOOK_SECRET' in caplog.text
     assert client.get('/metrics').status_code == 200
+
+@pytest.mark.parametrize('authorization', [
+    None,
+    '',
+    'Bearer',
+    'Bearer wrong-token',
+    f'Bearer {TOKEN} ',
+    f'Bearer  {TOKEN}',
+    f'bearer {TOKEN}',
+    TOKEN,
+    f'Basic {TOKEN}',
+    'Bearer \xe9',
+])
+def test_invalid_metrics_token(monkeypatch, authorization):
+    # A client which sends no token unless the test gives one
+    client = app.test_client()
+    headers = {} if authorization is None else {'Authorization': authorization}
+    response = client.get('/metrics', headers=headers)
+
+    assert response.status_code == 401
+    assert response.json['message'] == 'Missing or invalid bearer token'
+    assert response.headers['WWW-Authenticate'] == 'Bearer'
+    assert b'githubactions_' not in response.get_data()
+
+@pytest.mark.parametrize('token', [None, ''])
+def test_no_metrics_token(client, monkeypatch, caplog, token):
+    if token is None:
+        monkeypatch.delenv('GHA_PROMETHEUS_METRICS_TOKEN')
+    else:
+        monkeypatch.setenv('GHA_PROMETHEUS_METRICS_TOKEN', token)
+    # An empty token must not be accepted
+    response = client.get('/metrics',
+                          headers={'Authorization': f'Bearer {token or ""}'})
+
+    assert response.status_code == 500
+    assert response.json['message'] == 'Metrics token is not configured'
+    assert 'GHA_PROMETHEUS_METRICS_TOKEN' in caplog.text
+    # The webhook does not depend on the token
+    assert post_webhook(client, data='{}', content_type='application/json',
+                        headers={'X-GitHub-Event': 'ping'}).status_code == 200
 
 def test_no_event_header(client):
     with open('tests/payloads/valid_workflow_run.json', 'r') as f:
