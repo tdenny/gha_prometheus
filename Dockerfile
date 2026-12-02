@@ -10,6 +10,6 @@ COPY src ./src
 
 RUN pip install .
 
-EXPOSE 80
+EXPOSE 8080
 
-CMD ["flask", "--app", "gha_prometheus.app", "run", "--host", "0.0.0.0", "--port", "80"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", "gha_prometheus.app:app"]
