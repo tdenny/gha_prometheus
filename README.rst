@@ -8,6 +8,12 @@ select metrics on an endpoint for Prometheus to harvest.
 .. image:: docs/images/demo.png
    :alt: Grafana demo of the metrics graphed
 
+Deployment
+----------
+
+To run the app on your own infrastructure, see the `deployment guide
+<docs/deployment/index.rst>`__.
+
 Test Locally
 ------------
 
