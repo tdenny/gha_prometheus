@@ -6,9 +6,16 @@ Deployment
 infrastructure, such as AWS Lambda, ECS or Kubernetes. This page covers what
 every deployment has in common. Guides for particular platforms build on it:
 
-* `AWS serverless deployment <lambda_dynamodb.rst>`__, with a DynamoDB table
+* `AWS serverless deployment <lambda_dynamodb.rst>`__, on Lambda with a
+  DynamoDB table
 
 This repository does not contain templates for any platform.
+
+Image
+-----
+
+Each release is published to the GitHub Container Registry, for ``linux/amd64``
+and ``linux/arm64``.
 
 Requirements
 ------------
