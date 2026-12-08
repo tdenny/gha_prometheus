@@ -19,9 +19,9 @@ jobs:
     name: "Unit tests"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12.16'
 
@@ -38,13 +38,13 @@ jobs:
     name: "Integration tests"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12.16'
 
-      - uses: hoverkraft-tech/compose-action@v2.3.0
+      - uses: hoverkraft-tech/compose-action@v3
         with:
           compose-file: |
             docker-compose.yml
