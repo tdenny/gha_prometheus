@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -20,3 +20,17 @@ EXPOSE 8080
 # heartbeat files in /tmp. Neither is writable on a read-only filesystem
 CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", \
      "--no-control-socket", "--worker-tmp-dir", "/dev/shm", "gha_prometheus.app:app"]
+
+# For AWS Lambda, which needs the AWS Lambda Web Adapter as an extension. Build
+# it with --target lambda. Lambda has no /dev/shm, so the worker heartbeat files
+# go in /tmp
+FROM app AS lambda
+
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 \
+     /lambda-adapter /opt/extensions/lambda-adapter
+
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", \
+     "--no-control-socket", "--worker-tmp-dir", "/tmp", "gha_prometheus.app:app"]
+
+# The last stage is the default target, so a plain build gives the main image
+FROM app

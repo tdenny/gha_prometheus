@@ -97,43 +97,38 @@ Container Image
 
 Lambda runs images only from an ECR repository in the region of the function,
 and it needs the `AWS Lambda Web Adapter`_ in the image to pass requests to the
-app. Build an image which adds the adapter to the published one, and push it to
-your own repository.
+app. The image tagged ``<version>-lambda`` includes the adapter. Copy it to your
+own repository:
 
 .. _AWS Lambda Web Adapter: https://github.com/aws/aws-lambda-web-adapter
-
-Save this as ``Dockerfile`` in an empty directory:
-
-.. code-block:: dockerfile
-
-   FROM ghcr.io/tdenny/gha_prometheus:0.1.0
-
-   COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 \
-      /lambda-adapter /opt/extensions/lambda-adapter
-
-   # Lambda has no /dev/shm, so keep the worker heartbeat files in /tmp
-   CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", \
-        "--no-control-socket", "--worker-tmp-dir", "/tmp", "gha_prometheus.app:app"]
-
-The adapter forwards requests to port 8080 by default, which is where the app
-listens.
-
-In that directory, create the repository, then build and push the image:
 
 .. code-block::
 
    REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com
-   IMAGE=$REGISTRY/gha_prometheus:0.1.0
+   IMAGE=$REGISTRY/gha_prometheus:0.2.0-lambda
 
    aws ecr create-repository --repository-name gha_prometheus
    aws ecr get-login-password |
       docker login --username AWS --password-stdin $REGISTRY
-   docker build --platform linux/arm64 --provenance=false -t $IMAGE .
+   docker pull --platform linux/arm64 ghcr.io/tdenny/gha_prometheus:0.2.0-lambda
+   docker tag ghcr.io/tdenny/gha_prometheus:0.2.0-lambda $IMAGE
    docker push $IMAGE
 
-Lambda does not accept multi-architecture images, so build for one platform:
-``linux/arm64`` or ``linux/amd64``. ``--provenance=false`` stops Docker from
-adding an attestation, which would turn the image into an image index.
+The adapter forwards requests to port 8080 by default, which is where the app
+listens.
+
+The Lambda image is published for ``linux/arm64`` only, which costs less to run
+on Lambda than ``x86_64``. To run on ``x86_64``, build the image yourself from a
+copy of this repository instead of pulling it:
+
+.. code-block::
+
+   docker build --target lambda --platform linux/amd64 --provenance=false \
+      -t $IMAGE .
+
+Lambda does not accept multi-architecture images, so build for one platform.
+``--provenance=false`` stops Docker from adding an attestation, which would turn
+the image into an image index.
 
 Log Group
 ---------
@@ -167,8 +162,8 @@ the function:
          GHA_PROMETHEUS_METRICS_TOKEN=$GHA_PROMETHEUS_METRICS_TOKEN,
          GITHUB_TOKEN=$GITHUB_TOKEN}"
 
-* ``--architectures`` is ``arm64`` for a ``linux/arm64`` image and ``x86_64``
-  for a ``linux/amd64`` one.
+* ``--architectures`` is ``arm64`` for the published image, or ``x86_64`` if
+  you built a ``linux/amd64`` one.
 * The timeout is below the 10 seconds which GitHub waits for a delivery.
 * Memory also sets the share of CPU, which affects how long a cold start takes.
   512 MB is a starting point.
@@ -212,8 +207,8 @@ Then add the `GitHub webhook <index.rst#github-webhook>`__ with
 Upgrading
 ---------
 
-Change the version in the ``Dockerfile`` and in ``IMAGE``, build and push as
-above, then update the function:
+Change the version in ``IMAGE`` and in the ``docker pull`` and ``docker tag``
+commands, copy the image as above, then update the function:
 
 .. code-block::
 
