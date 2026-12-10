@@ -74,8 +74,29 @@ In the settings of the repository or organization, add a webhook with:
 * Secret: the value of ``GHA_PROMETHEUS_WEBHOOK_SECRET``
 * Events: ``Workflow runs`` and ``Workflow jobs``
 
-If a delivery fails, for example with a 502 because the workflow ID lookup
-failed, you can redeliver it from the webhook settings.
+You can also add the webhook of a repository with the `GitHub CLI
+<https://cli.github.com/>`__. Replace ``OWNER/REPO`` and the address, and set
+``GHA_PROMETHEUS_WEBHOOK_SECRET`` in your shell first:
+
+.. code-block::
+
+   gh api repos/OWNER/REPO/hooks --input - <<EOF
+   {
+     "name": "web",
+     "active": true,
+     "events": ["workflow_run", "workflow_job"],
+     "config": {
+       "url": "https://gha-prometheus.example.com/webhook",
+       "content_type": "json",
+       "secret": "$GHA_PROMETHEUS_WEBHOOK_SECRET"
+     }
+   }
+   EOF
+
+This needs admin access to the repository. A classic token needs the
+``admin:repo_hook`` scope, and a fine-grained token needs read and write access
+to Webhooks. For an organization webhook, use ``orgs/ORG/hooks``, which needs
+the ``admin:org_hook`` scope.
 
 Scraping
 --------
@@ -93,3 +114,7 @@ bearer token. In a Prometheus scrape configuration, that looks like this:
          credentials: <the value of GHA_PROMETHEUS_METRICS_TOKEN>
        static_configs:
          - targets: ['gha-prometheus.example.com']
+
+To use Grafana Cloud as the scraper, see the `Grafana Cloud guide
+<grafana_cloud.rst>`__.
+

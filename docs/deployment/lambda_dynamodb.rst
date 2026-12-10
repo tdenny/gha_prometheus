@@ -202,8 +202,7 @@ Check that the app responds:
 
 Then add the `GitHub webhook <index.rst#github-webhook>`__ with
 ``<FunctionUrl>webhook`` as its payload URL, and point your scraper at
-``<FunctionUrl>metrics``. To use Grafana Cloud as the scraper, see the `Grafana
-Cloud guide <grafana_cloud.rst>`__.
+``<FunctionUrl>metrics``.
 
 Upgrading
 ---------
