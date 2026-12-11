@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gha_prometheus"
-version = "0.0.1"
+version = "0.2.1"
 authors = [
   { name="Travis Denny", email="inbox@travisdenny.com" },
 ]
